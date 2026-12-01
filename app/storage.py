@@ -421,6 +421,19 @@ class Database:
                     recorded_at TEXT NOT NULL,
                     PRIMARY KEY (user_id, trade_date)
                 );
+
+                CREATE TABLE IF NOT EXISTS user_digest_config (
+                    user_id TEXT PRIMARY KEY,
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    send_time TEXT NOT NULL DEFAULT '15:35',
+                    notify_email INTEGER NOT NULL DEFAULT 1,
+                    webhook_url TEXT NOT NULL DEFAULT '',
+                    include_ai INTEGER NOT NULL DEFAULT 1,
+                    last_sent_date TEXT NOT NULL DEFAULT '',
+                    last_sent_status TEXT NOT NULL DEFAULT '',
+                    last_sent_message TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             for table in ("orders", "trades", "alert_rules", "alert_events", "auto_strategies"):
@@ -1306,3 +1319,142 @@ class Database:
                 "market_mode": str(market_mode),
             },
         }
+
+    def get_news_search_config(self) -> dict[str, str]:
+        """Return optional platform news search API keys."""
+        def _k(name: str) -> str:
+            val = self.get_system_setting(name, "")
+            return "" if val == "__CLEARED__" else val.strip()
+        return {
+            "bocha_key": _k("news_bocha_key"),
+            "tavily_key": _k("news_tavily_key"),
+            "serpapi_key": _k("news_serpapi_key"),
+        }
+
+    def set_news_search_config(
+        self,
+        *,
+        bocha_key: str = "",
+        tavily_key: str = "",
+        serpapi_key: str = "",
+        clear_keys: bool = False,
+    ) -> dict[str, str]:
+        if clear_keys:
+            self.set_system_setting("news_bocha_key", "__CLEARED__")
+            self.set_system_setting("news_tavily_key", "__CLEARED__")
+            self.set_system_setting("news_serpapi_key", "__CLEARED__")
+        else:
+            if (bocha_key or "").strip():
+                self.set_system_setting("news_bocha_key", bocha_key.strip()[:200])
+            if (tavily_key or "").strip():
+                self.set_system_setting("news_tavily_key", tavily_key.strip()[:200])
+            if (serpapi_key or "").strip():
+                self.set_system_setting("news_serpapi_key", serpapi_key.strip()[:200])
+        return self.get_news_search_config()
+
+    def get_digest_config(self, user_id: str = "default") -> dict[str, Any]:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM user_digest_config WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if not row:
+            return {
+                "user_id": user_id,
+                "enabled": False,
+                "send_time": "15:35",
+                "notify_email": True,
+                "webhook_url": "",
+                "include_ai": True,
+                "last_sent_date": "",
+                "last_sent_status": "",
+                "last_sent_message": "",
+                "updated_at": "",
+            }
+        return {
+            "user_id": str(row["user_id"]),
+            "enabled": bool(row["enabled"]),
+            "send_time": str(row["send_time"] or "15:35"),
+            "notify_email": bool(row["notify_email"]),
+            "webhook_url": str(row["webhook_url"] or ""),
+            "include_ai": bool(row["include_ai"]),
+            "last_sent_date": str(row["last_sent_date"] or ""),
+            "last_sent_status": str(row["last_sent_status"] or ""),
+            "last_sent_message": str(row["last_sent_message"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    def save_digest_config(
+        self,
+        *,
+        user_id: str,
+        enabled: bool,
+        send_time: str,
+        notify_email: bool,
+        webhook_url: str,
+        include_ai: bool,
+    ) -> dict[str, Any]:
+        now = now_str()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_digest_config (
+                    user_id, enabled, send_time, notify_email, webhook_url, include_ai, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    enabled = excluded.enabled,
+                    send_time = excluded.send_time,
+                    notify_email = excluded.notify_email,
+                    webhook_url = excluded.webhook_url,
+                    include_ai = excluded.include_ai,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    user_id,
+                    1 if enabled else 0,
+                    send_time,
+                    1 if notify_email else 0,
+                    webhook_url,
+                    1 if include_ai else 0,
+                    now,
+                ),
+            )
+        return self.get_digest_config(user_id)
+
+    def mark_digest_sent(
+        self, user_id: str, trade_date: str, status: str, message: str
+    ) -> None:
+        now = now_str()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_digest_config (
+                    user_id, enabled, send_time, notify_email, webhook_url, include_ai,
+                    last_sent_date, last_sent_status, last_sent_message, updated_at
+                ) VALUES (?, 0, '15:35', 1, '', 1, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    last_sent_date = excluded.last_sent_date,
+                    last_sent_status = excluded.last_sent_status,
+                    last_sent_message = excluded.last_sent_message,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, trade_date, status, message[:300], now),
+            )
+
+    def list_enabled_digest_configs(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM user_digest_config WHERE enabled = 1"
+            ).fetchall()
+        return [
+            {
+                "user_id": str(r["user_id"]),
+                "enabled": True,
+                "send_time": str(r["send_time"] or "15:35"),
+                "notify_email": bool(r["notify_email"]),
+                "webhook_url": str(r["webhook_url"] or ""),
+                "include_ai": bool(r["include_ai"]),
+                "last_sent_date": str(r["last_sent_date"] or ""),
+            }
+            for r in rows
+        ]

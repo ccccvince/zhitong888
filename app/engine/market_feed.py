@@ -337,11 +337,85 @@ def parse_tencent_payload(text: str) -> dict[str, QuoteSnapshot]:
     return result
 
 
-class MarketDataManager:
-    """Fetches real A-share quotes (Tencent batch + adata) and generates simulated ticks for 24/7 testing."""
+def parse_sina_payload(text: str) -> dict[str, QuoteSnapshot]:
+    """Parse batch response from https://hq.sinajs.cn/list=... into QuoteSnapshot objects."""
+    result: dict[str, QuoteSnapshot] = {}
+    ts = now_str()
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line.startswith("var hq_str_") or '="' not in line:
+            continue
+        sym = line[len("var hq_str_") : line.index('="')].strip().lower()
+        if sym in INDEX_BY_SYMBOL or len(sym) < 8:
+            continue
+        code = sym[2:]
+        if len(code) != 6 or not code.isdigit():
+            continue
+        payload = line.split('="', 1)[1].rsplit('"', 1)[0]
+        parts = payload.split(",")
+        if len(parts) < 32:
+            continue
+        short_name = parts[0].strip() or code
+        open_p = _safe_float(parts[1])
+        pre_close = _safe_float(parts[2])
+        price = _safe_float(parts[3])
+        if price <= 0 and pre_close > 0:
+            price = pre_close
+        if price <= 0:
+            continue
+        high_p = max(_safe_float(parts[4], price), price)
+        low_p = _safe_float(parts[5], price) or price
+        volume_shares = _safe_float(parts[8])
+        amount = round(_safe_float(parts[9]), 2)
+        change = round(price - pre_close, 2) if pre_close > 0 else 0.0
+        change_pct = round((change / pre_close) * 100.0, 2) if pre_close > 0 else 0.0
+        amplitude = round(((high_p - low_p) / pre_close) * 100.0, 2) if pre_close > 0 and high_p >= low_p > 0 else 0.0
+        limit_up, limit_down = infer_limit_prices(code, pre_close or price)
 
-    def __init__(self, network_enabled: bool = True) -> None:
+        bids: list[OrderBookLevel] = []
+        for idx in range(5):
+            bv = _safe_int(parts[10 + idx * 2])
+            bp = _safe_float(parts[11 + idx * 2])
+            if bp > 0 and bv > 0:
+                bids.append(OrderBookLevel(price=round(bp, 2), volume=(bv // 100) * 100 or bv))
+        asks: list[OrderBookLevel] = []
+        for idx in range(5):
+            av = _safe_int(parts[20 + idx * 2])
+            ap = _safe_float(parts[21 + idx * 2])
+            if ap > 0 and av > 0:
+                asks.append(OrderBookLevel(price=round(ap, 2), volume=(av // 100) * 100 or av))
+
+        result[code] = QuoteSnapshot(
+            stock_code=code,
+            short_name=short_name,
+            price=round(price, 2),
+            pre_close=round(pre_close or price, 2),
+            open=round(open_p or pre_close or price, 2),
+            high=round(high_p, 2),
+            low=round(low_p, 2),
+            change=change,
+            change_pct=change_pct,
+            volume=volume_shares,
+            amount=amount,
+            turnover_ratio=0.0,
+            pe_ratio=0.0,
+            amplitude=amplitude,
+            limit_up=round(limit_up, 2),
+            limit_down=round(limit_down, 2),
+            asks=asks,
+            bids=bids,
+            source="sina_hq",
+            updated_at=ts,
+        )
+    return result
+
+
+class MarketDataManager:
+    """Fetches real A-share quotes (Tencent + Sina + EastMoney + adata) and generates simulated ticks for 24/7 testing."""
+
+    def __init__(self, network_enabled: bool = True, news_intel: Any = None) -> None:
         self.network_enabled = network_enabled
+        self.news_intel = news_intel
         self._lock = threading.RLock()
         self._quotes: dict[str, QuoteSnapshot] = {}
         self._sim_quotes: dict[str, QuoteSnapshot] = {}
@@ -531,7 +605,23 @@ class MarketDataManager:
             except Exception:
                 fetched = {}
 
-            # Try adata 5-level fallback only for missing codes (capped cleanly)
+            # Secondary HTTP fallback: Sina HQ for any codes missing from Tencent
+            missing = [c for c in codes if c not in fetched]
+            if missing:
+                try:
+                    sina_syms = ",".join(to_tencent_symbol(c) for c in missing)
+                    sresp = httpx.get(
+                        f"https://hq.sinajs.cn/list={sina_syms}",
+                        headers={"Referer": "https://finance.sina.com.cn/"},
+                        timeout=3.0,
+                    )
+                    if sresp.status_code == 200:
+                        stext = sresp.content.decode("gbk", errors="ignore")
+                        fetched.update(parse_sina_payload(stext))
+                except Exception:
+                    pass
+
+            # Try adata 5-level fallback only for still-missing codes (capped cleanly)
             missing = [c for c in codes if c not in fetched]
             for mc in missing[:3]:
                 try:
@@ -748,6 +838,50 @@ class MarketDataManager:
             self._min_cache[stock_code] = (now_ts, bars)
         return bars
 
+    @staticmethod
+    def _fetch_eastmoney_kline(stock_code: str, days: int) -> list[dict]:
+        """Fast HTTP fallback for daily QFQ K-line via EastMoney push2his."""
+        sec_mkt = "1" if stock_code.startswith(("6", "9")) else "0"
+        try:
+            resp = httpx.get(
+                "https://push2his.eastmoney.com/api/qt/stock/kline/get",
+                params={
+                    "secid": f"{sec_mkt}.{stock_code}",
+                    "fields1": "f1,f2,f3,f4,f5,f6",
+                    "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61",
+                    "klt": "101",
+                    "fqt": "1",
+                    "end": "20500101",
+                    "lmt": str(max(120, days + 60)),
+                },
+                headers={"Referer": "https://quote.eastmoney.com/"},
+                timeout=3.5,
+            )
+            if resp.status_code != 200:
+                return []
+            klines = ((resp.json().get("data") or {}).get("klines")) or []
+            out: list[dict] = []
+            for ln in klines:
+                cols = str(ln).split(",")
+                if len(cols) < 11:
+                    continue
+                out.append(
+                    {
+                        "trade_date": cols[0],
+                        "open": round(_safe_float(cols[1]), 2),
+                        "close": round(_safe_float(cols[2]), 2),
+                        "high": round(_safe_float(cols[3]), 2),
+                        "low": round(_safe_float(cols[4]), 2),
+                        "volume": _safe_float(cols[5]) * 100.0,
+                        "amount": round(_safe_float(cols[6]), 2),
+                        "change_pct": round(_safe_float(cols[8]), 2),
+                        "turnover_ratio": round(_safe_float(cols[10]), 2),
+                    }
+                )
+            return out
+        except Exception:
+            return []
+
     def fetch_daily_kline(self, stock_code: str, days: int = 60) -> list[dict]:
         now_ts = time.time()
         with self._lock:
@@ -794,6 +928,9 @@ class MarketDataManager:
                         prev_c = c
             except Exception:
                 raw_bars = []
+
+            if not raw_bars:
+                raw_bars = self._fetch_eastmoney_kline(stock_code, days)
 
             if not raw_bars:
                 # Fallback to adata with extended lookback for MA20 & MACD warmup
@@ -1450,13 +1587,19 @@ class MarketDataManager:
         if not q:
             q = self.refresh_quotes([(code, code)], mode=mode).get(code) or self._build_seed_quote(code)
 
-        with ThreadPoolExecutor(max_workers=3) as pool_exec:
-            f_daily = pool_exec.submit(self.fetch_daily_kline, code, 60)
+        with ThreadPoolExecutor(max_workers=4) as pool_exec:
+            f_daily = pool_exec.submit(self.fetch_daily_kline, code, 90)
             f_mins = pool_exec.submit(self.fetch_intraday_mins, code, mode)
             f_concepts = pool_exec.submit(self._fetch_stock_concepts, code, 2.0)
+            f_news = (
+                pool_exec.submit(self.news_intel.fetch_stock_news, q.stock_code, q.short_name, 5)
+                if self.news_intel is not None
+                else None
+            )
             daily = f_daily.result()
             mins = f_mins.result()
             concepts = f_concepts.result()
+            news_items = f_news.result() if f_news is not None else []
 
         q_dict = q.model_dump()
         last_trade_date = ""
@@ -1483,6 +1626,11 @@ class MarketDataManager:
                 if h_v >= l_v > 0:
                     q_dict["amplitude"] = round(((h_v - l_v) / prev_bar_close) * 100, 2)
 
+        from app.engine.quant_factors import compute_quant_factors
+
+        ref_p = float(q_dict.get("price") or q.price)
+        factors = compute_quant_factors(q.stock_code, daily, ref_p)
+
         return {
             "kind": "STOCK",
             "stock_code": q.stock_code,
@@ -1493,5 +1641,7 @@ class MarketDataManager:
             "quote": q_dict,
             "mins": [m.model_dump() for m in mins],
             "daily": daily[-45:],
-            "summary": self._summarize_daily_technicals(daily, float(q_dict.get("price") or q.price)),
+            "summary": self._summarize_daily_technicals(daily, ref_p),
+            "quant_factors": factors,
+            "news": news_items,
         }

@@ -413,10 +413,26 @@ class AIActionDraft(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class AIDecisionDashboard(BaseModel):
+    decision_signal: Literal["BUY", "WATCH", "SELL"] = "WATCH"
+    signal_label: str = "观望"
+    sentiment_score: int = Field(default=50, ge=0, le=100)
+    trend_label: str = "震荡"
+    playbook_id: str = "all_round"
+    playbook_name: str = "综合决策仪表盘"
+    one_sentence: str = ""
+    no_position_advice: str = ""
+    has_position_advice: str = ""
+    risk_alerts: list[str] = Field(default_factory=list)
+    positive_catalysts: list[str] = Field(default_factory=list)
+    sniper_points: dict[str, Optional[float]] = Field(default_factory=dict)
+
+
 class AIAskRequest(BaseModel):
     task_type: AITaskTypeLiteral = "CHAT"
     prompt: str = Field(default="", max_length=2000)
     stock_code: Optional[str] = None
+    playbook_id: str = Field(default="", max_length=60)
     screener_days: int = Field(default=5, ge=1, le=20)
     include_account: bool = True
 
@@ -429,8 +445,26 @@ class AIAskResponse(BaseModel):
     latency_ms: float
     reply: str
     drafts: list[AIActionDraft] = Field(default_factory=list)
+    dashboard: Optional[AIDecisionDashboard] = None
+    quant_factors: Optional[dict[str, Any]] = None
+    news_items: list[dict[str, str]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     created_at: str
+
+
+class DigestConfigRequest(BaseModel):
+    enabled: bool = False
+    send_time: str = Field(default="15:35", min_length=5, max_length=5)
+    notify_email: bool = True
+    webhook_url: str = Field(default="", max_length=500)
+    include_ai: bool = True
+
+
+class AdminNewsConfigRequest(BaseModel):
+    bocha_key: str = Field(default="", max_length=200)
+    tavily_key: str = Field(default="", max_length=200)
+    serpapi_key: str = Field(default="", max_length=200)
+    clear_keys: bool = False
 
 
 class AuthUserView(BaseModel):

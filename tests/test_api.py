@@ -237,10 +237,30 @@ def test_ai_endpoints_api(tmp_path: Path) -> None:
         assert st["ai_config"]["port"] == 11434
         assert "api_key" not in st["ai_config"]
 
-        # 2. Local fallback ask works before enabling external AI
-        fb = client.post("/api/ai/ask", json={"task_type": "DIAGNOSE_STOCK", "stock_code": "600519"})
+        # 2. Local fallback ask works before enabling external AI & returns Decision Dashboard
+        pbs = client.get("/api/ai/playbooks")
+        assert pbs.status_code == 200
+        assert any(it["id"] == "vcp_breakout" for it in pbs.json()["items"])
+
+        detail = client.get("/api/stocks/600519/detail")
+        assert detail.status_code == 200
+        qf = detail.json().get("quant_factors") or {}
+        assert qf.get("sufficient_data") is True
+        assert 0 <= int(qf.get("trend_score", -1)) <= 100
+        assert float(qf.get("atr_stop_loss_long") or 0) > 0
+
+        fb = client.post(
+            "/api/ai/ask",
+            json={"task_type": "DIAGNOSE_STOCK", "stock_code": "600519", "playbook_id": "vcp_breakout"},
+        )
         assert fb.status_code == 200
-        assert fb.json()["source"] == "local_rule_fallback"
+        fb_data = fb.json()
+        assert fb_data["source"] == "local_rule_fallback"
+        assert fb_data["dashboard"] is not None
+        assert fb_data["dashboard"]["playbook_id"] == "vcp_breakout"
+        assert fb_data["dashboard"]["sniper_points"]["ideal_buy"] > 0
+        assert fb_data["dashboard"]["sniper_points"]["stop_loss"] > 0
+        assert fb_data["quant_factors"]["sufficient_data"] is True
 
         # 3. Reject invalid base_url
         bad = client.post(
@@ -274,3 +294,107 @@ def test_ai_endpoints_api(tmp_path: Path) -> None:
         assert ans.status_code == 200
         assert ans.json()["source"] == "llm"
         assert "API AI 回答正常" in ans.json()["reply"]
+
+        diag = client.post(
+            "/api/ai/ask",
+            json={"task_type": "DIAGNOSE_STOCK", "stock_code": "600519", "playbook_id": "shrink_pullback"},
+        )
+        assert diag.status_code == 200
+        assert diag.json()["source"] == "llm"
+        assert diag.json()["dashboard"]["playbook_id"] == "shrink_pullback"
+        assert diag.json()["dashboard"]["sniper_points"]["take_profit"] > 0
+
+
+def test_sina_fallback_news_intel_and_daily_digest(tmp_path: Path) -> None:
+    import httpx
+    from app.engine.market_feed import parse_sina_payload
+    from app.engine.news_intel import NewsIntelService
+
+    sina_raw = (
+        'var hq_str_sh600519="贵州茅台,1445.00,1440.00,1452.50,1458.00,1442.00,1452.00,1452.50,'
+        '1250000,1815000000,100,1452.00,200,1451.80,300,1451.50,400,1451.00,500,1450.50,'
+        '100,1452.50,200,1453.00,300,1453.50,400,1454.00,500,1454.50,2026-12-01,14:55:00,00";'
+    )
+    parsed = parse_sina_payload(sina_raw)
+    assert "600519" in parsed
+    assert parsed["600519"].price == 1452.5
+    assert parsed["600519"].source == "sina_hq"
+    assert len(parsed["600519"].bids) == 5
+
+    app = create_app(
+        db_path=tmp_path / "digest_test.db",
+        network_enabled=False,
+        enable_background_loop=False,
+        auth_required=False,
+    )
+
+    def mock_news_handler(request: httpx.Request) -> httpx.Response:
+        if "bochaai.com" in str(request.url):
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "webPages": {
+                            "value": [
+                                {"name": "贵州茅台发布三季度经营快报", "datePublished": "2026-11-30", "siteName": "证券时报", "url": "https://example.com/1"}
+                            ]
+                        }
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    news_svc = NewsIntelService(
+        app.state.ctx.db,
+        network_enabled=True,
+        http_client_factory=lambda t: httpx.Client(transport=httpx.MockTransport(mock_news_handler), timeout=t),
+    )
+    app.state.ctx.db.set_news_search_config(bocha_key="sk-bocha-demo")
+    items = news_svc.fetch_stock_news("600519", "贵州茅台", max_items=3)
+    assert len(items) == 1
+    assert "贵州茅台" in items[0]["title"]
+
+    sent_payloads: list[dict] = []
+
+    def mock_wh_handler(request: httpx.Request) -> httpx.Response:
+        sent_payloads.append({"url": str(request.url), "body": request.read().decode("utf-8")})
+        return httpx.Response(200, json={"errcode": 0, "errmsg": "ok"})
+
+    app.state.ctx.daily_digest.allow_private_webhooks = True
+    app.state.ctx.daily_digest.http_client_factory = lambda t: httpx.Client(
+        transport=httpx.MockTransport(mock_wh_handler), timeout=t
+    )
+
+    with TestClient(app) as client:
+        bad_cfg = client.post(
+            "/api/digest/config",
+            json={"enabled": True, "send_time": "99:99", "notify_email": False, "webhook_url": "", "include_ai": True},
+        )
+        assert bad_cfg.status_code == 400
+
+        ok_cfg = client.post(
+            "/api/digest/config",
+            json={
+                "enabled": True,
+                "send_time": "15:35",
+                "notify_email": False,
+                "webhook_url": "http://127.0.0.1:9099/wecom/hook",
+                "include_ai": True,
+            },
+        )
+        assert ok_cfg.status_code == 200
+        assert ok_cfg.json()["config"]["enabled"] is True
+
+        prev = client.get("/api/digest/preview")
+        assert prev.status_code == 200
+        assert "收盘决策简报" in prev.json()["title"]
+        assert len(prev.json()["items"]) > 0
+
+        dispatched = client.post("/api/digest/send-now")
+        assert dispatched.status_code == 200
+        assert dispatched.json()["status"] == "OK"
+        assert len(sent_payloads) == 1
+
+        admin_news = client.get("/api/admin/news-config")
+        assert admin_news.status_code == 200
+        assert admin_news.json()["bocha_configured"] is True

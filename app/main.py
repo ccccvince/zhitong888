@@ -24,8 +24,10 @@ from app.engine.ai_assistant import (
 from app.engine.alert_engine import AlertEngine
 from app.engine.backtester import run_backtest
 from app.engine.clock import MarketClock
+from app.engine.daily_digest import DailyDigestService
 from app.engine.email_service import ResendEmailService
 from app.engine.market_feed import MarketDataManager, POPULAR_STOCKS
+from app.engine.news_intel import NewsIntelService
 from app.engine.paper_broker import PaperBroker
 from app.engine.strategy_runner import StrategyRunner
 from app.models import (
@@ -38,6 +40,7 @@ from app.models import (
     AdminAnnouncementRequest,
     AdminEmailSettingsRequest,
     AdminEmailTestRequest,
+    AdminNewsConfigRequest,
     AdminPublicAIConfigRequest,
     AdminPublicAITestRequest,
     AdminRegistrationModeRequest,
@@ -50,6 +53,7 @@ from app.models import (
     BacktestRequest,
     BindEmailRequest,
     ChangePasswordRequest,
+    DigestConfigRequest,
     InviteCreateRequest,
     LimitUpScreenResponse,
     MarketMode,
@@ -127,9 +131,18 @@ class TradingAppContext:
         )
         self.strategy_runner = StrategyRunner(self.db, self.broker)
         self.clock = MarketClock()
-        self.feed = MarketDataManager(network_enabled=network_enabled)
+        self.news_intel = NewsIntelService(self.db, network_enabled=network_enabled)
+        self.feed = MarketDataManager(network_enabled=network_enabled, news_intel=self.news_intel)
         self.ai_assistant = AIAssistantService(
             self.db, allow_private_endpoints=self.allow_private_ai_endpoints
+        )
+        self.daily_digest = DailyDigestService(
+            self.db,
+            self.feed,
+            self.clock,
+            ai_assistant=self.ai_assistant,
+            email_service=self.email_service,
+            allow_private_webhooks=self.allow_private_webhooks,
         )
         self.user_clients: dict[str, set[WebSocket]] = {}
         self._tick_lock = asyncio.Lock()
@@ -440,6 +453,10 @@ class TradingAppContext:
                     last_payload = await self.broadcast_state(
                         user_id=uid, new_alerts=new_alerts, new_trades=new_trades
                     )
+            try:
+                await asyncio.to_thread(self.daily_digest.maybe_run_scheduled_digests)
+            except Exception:
+                pass
             return last_payload
 
 
@@ -1009,6 +1026,38 @@ def create_app(
         ann = ctx.db.set_announcement(title=req.title, content=req.content, enabled=req.enabled)
         return {"ok": True, "announcement": ann}
 
+    @app.get("/api/admin/news-config")
+    async def admin_get_news_config(admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+        cfg = ctx.db.get_news_search_config()
+        return {
+            "bocha_configured": bool(cfg["bocha_key"]),
+            "bocha_masked": mask_api_key(cfg["bocha_key"]),
+            "tavily_configured": bool(cfg["tavily_key"]),
+            "tavily_masked": mask_api_key(cfg["tavily_key"]),
+            "serpapi_configured": bool(cfg["serpapi_key"]),
+            "serpapi_masked": mask_api_key(cfg["serpapi_key"]),
+        }
+
+    @app.post("/api/admin/news-config")
+    async def admin_set_news_config(
+        req: AdminNewsConfigRequest, admin: dict[str, Any] = Depends(require_admin)
+    ) -> dict[str, Any]:
+        cfg = ctx.db.set_news_search_config(
+            bocha_key=req.bocha_key,
+            tavily_key=req.tavily_key,
+            serpapi_key=req.serpapi_key,
+            clear_keys=req.clear_keys,
+        )
+        return {
+            "ok": True,
+            "bocha_configured": bool(cfg["bocha_key"]),
+            "bocha_masked": mask_api_key(cfg["bocha_key"]),
+            "tavily_configured": bool(cfg["tavily_key"]),
+            "tavily_masked": mask_api_key(cfg["tavily_key"]),
+            "serpapi_configured": bool(cfg["serpapi_key"]),
+            "serpapi_masked": mask_api_key(cfg["serpapi_key"]),
+        }
+
     @app.post("/api/admin/email")
     async def admin_update_email_settings(
         req: AdminEmailSettingsRequest, admin: dict[str, Any] = Depends(require_admin)
@@ -1514,6 +1563,44 @@ def create_app(
         ]
         return _csv_response("orders_export.csv", headers, rows)
 
+    @app.get("/api/ai/playbooks")
+    async def get_ai_playbooks(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+        from app.engine.strategy_playbooks import list_playbooks
+
+        return {"items": list_playbooks()}
+
+    @app.get("/api/digest/config")
+    async def get_digest_config(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+        return ctx.daily_digest.get_config_view(str(user["user_id"]))
+
+    @app.post("/api/digest/config")
+    async def save_digest_config(
+        req: DigestConfigRequest, user: dict[str, Any] = Depends(require_user)
+    ) -> dict[str, Any]:
+        uid = str(user["user_id"])
+        try:
+            cfg = ctx.daily_digest.save_config(
+                uid,
+                enabled=req.enabled,
+                send_time=req.send_time,
+                notify_email=req.notify_email,
+                webhook_url=req.webhook_url,
+                include_ai=req.include_ai,
+            )
+            return {"ok": True, "config": cfg}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/digest/preview")
+    async def preview_daily_digest(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+        uid = str(user["user_id"])
+        return await asyncio.to_thread(ctx.daily_digest.build_digest_for_user, uid, True)
+
+    @app.post("/api/digest/send-now")
+    async def send_daily_digest_now(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+        uid = str(user["user_id"])
+        return await asyncio.to_thread(ctx.daily_digest.dispatch_digest_for_user, uid, True)
+
     @app.get("/api/ai/config", response_model=AIConfigView)
     async def get_ai_config(user: dict[str, Any] = Depends(require_user)) -> AIConfigView:
         return ctx.ai_assistant.get_config_view(user_id=str(user["user_id"]))
@@ -1563,8 +1650,17 @@ def create_app(
             quote = fetched.get(target_code)
 
         bars: list[dict] = []
+        stock_news: list[dict[str, str]] = []
         if target_code:
-            bars = await asyncio.to_thread(ctx.feed.fetch_daily_kline, target_code, 45)
+            bars, stock_news = await asyncio.gather(
+                asyncio.to_thread(ctx.feed.fetch_daily_kline, target_code, 90),
+                asyncio.to_thread(
+                    ctx.news_intel.fetch_stock_news,
+                    target_code,
+                    quote.short_name if quote else "",
+                    5,
+                ),
+            )
 
         screener_resp = None
         if req.task_type == "SCREENER_SUMMARY":
@@ -1586,6 +1682,7 @@ def create_app(
             bars,
             screener_resp,
             uid,
+            stock_news,
         )
         if res.source == "platform_trial_llm":
             await ctx.broadcast_state(user_id=uid)

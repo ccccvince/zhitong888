@@ -1112,6 +1112,37 @@
             </div>
           </div>
         </div>
+
+        <div class="section-card" style="margin-top:16px;">
+          <div class="section-head">
+            <div>
+              <h2>财经新闻舆情搜索增强（可选）</h2>
+              <p>未填写任何 Key 时默认启用内置东方财富免费公司公告抓取；填写博查 / Tavily / SerpAPI Key 后可自动注入全网最新财经舆情催化。</p>
+            </div>
+            <span id="newsSearchStatusPill" class="pill mono">内置免费公告</span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="newsBochaKey">博查 Bocha API Key（中文财经搜索推荐）</label>
+              <input id="newsBochaKey" class="field-input mono" type="password" autocomplete="new-password" placeholder="可选，留空保留已存密钥" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="newsTavilyKey">Tavily API Key（通用新闻搜索）</label>
+              <input id="newsTavilyKey" class="field-input mono" type="password" autocomplete="new-password" placeholder="可选，留空保留已存密钥" />
+            </div>
+            <div class="form-group full">
+              <label class="form-label" for="newsSerpKey">SerpAPI Key（实时搜索引擎新闻兜底）</label>
+              <input id="newsSerpKey" class="field-input mono" type="password" autocomplete="new-password" placeholder="可选，留空保留已存密钥" />
+            </div>
+          </div>
+          <div class="form-footer">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);cursor:pointer;">
+              <input id="newsClearKeys" type="checkbox" style="accent-color:var(--cinnabar);" />
+              <span>清空所有搜索 API Key（仅用内置公告）</span>
+            </label>
+            <button type="button" class="btn-cinnabar btn-inline" onclick="saveNewsConfig()">保存舆情搜索设置</button>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 4: 系统 -->
@@ -1437,7 +1468,46 @@
       const ov = await api("/api/admin/overview");
       state.overview = ov;
       renderAll(ov);
+      loadNewsConfig();
       if (notify) showToast("后台数据已刷新", "ok");
+    }
+
+    async function loadNewsConfig() {
+      try {
+        const cfg = await api("/api/admin/news-config");
+        const active = [];
+        if (cfg.bocha_configured) active.push("Bocha");
+        if (cfg.tavily_configured) active.push("Tavily");
+        if (cfg.serpapi_configured) active.push("SerpAPI");
+        const pill = document.getElementById("newsSearchStatusPill");
+        if (pill) pill.textContent = active.length ? `已配: ${active.join(" + ")}` : "内置免费公告";
+        const b = document.getElementById("newsBochaKey");
+        const t = document.getElementById("newsTavilyKey");
+        const s = document.getElementById("newsSerpKey");
+        if (b) { b.value = ""; b.placeholder = cfg.bocha_configured ? `已配置 (${cfg.bocha_masked}) · 留空保留` : "可选，留空保留已存密钥"; }
+        if (t) { t.value = ""; t.placeholder = cfg.tavily_configured ? `已配置 (${cfg.tavily_masked}) · 留空保留` : "可选，留空保留已存密钥"; }
+        if (s) { s.value = ""; s.placeholder = cfg.serpapi_configured ? `已配置 (${cfg.serpapi_masked}) · 留空保留` : "可选，留空保留已存密钥"; }
+        const clr = document.getElementById("newsClearKeys");
+        if (clr) clr.checked = false;
+      } catch {}
+    }
+
+    async function saveNewsConfig() {
+      try {
+        await api("/api/admin/news-config", {
+          method: "POST",
+          body: JSON.stringify({
+            bocha_key: (document.getElementById("newsBochaKey")?.value || "").trim(),
+            tavily_key: (document.getElementById("newsTavilyKey")?.value || "").trim(),
+            serpapi_key: (document.getElementById("newsSerpKey")?.value || "").trim(),
+            clear_keys: Boolean(document.getElementById("newsClearKeys")?.checked),
+          }),
+        });
+        showToast("舆情新闻搜索源配置已保存", "ok");
+        await loadNewsConfig();
+      } catch (e) {
+        showToast(e.message, "err");
+      }
     }
 
     function renderAll(ov) {

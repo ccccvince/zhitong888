@@ -17,6 +17,9 @@ from app.engine.market_feed import (
     compute_sma_series,
     is_limit_up_bar,
 )
+from app.engine.quant_factors import compute_default_sniper_points, compute_quant_factors
+from app.engine.news_intel import NewsIntelService
+from app.engine.strategy_playbooks import get_playbook
 from app.models import (
     AIActionDraft,
     AIAskRequest,
@@ -24,6 +27,7 @@ from app.models import (
     AIConfigTestRequest,
     AIConfigUpdateRequest,
     AIConfigView,
+    AIDecisionDashboard,
     AIHealthCheckResponse,
     AlertRuleRequest,
     AutoStrategyRuleRequest,
@@ -41,11 +45,14 @@ HttpClientFactory = Callable[[float], httpx.Client]
 
 DEFAULT_AI_SYSTEM_PROMPT = (
     "你是严谨、客观的 A 股智能盯盘与量化投研副驾驶。请严格遵守以下准则：\n"
-    "1. 仅基于系统提供的客观行情、五档盘口、已算出的均线/MACD 指标、涨停统计与模拟账户数据进行分析，严禁编造未提供的价格或基本面新闻。\n"
+    "1. 仅基于系统提供的客观行情、五档盘口、已算出的多因子技术指标（均线/MACD/布林带/唐奇安/ATR/VCP/KDJ/ADX/OBV/MFI）、涨停统计与模拟账户数据进行分析，严禁编造未提供的价格或新闻。\n"
     "2. 结合 A 股 T+1 交收、涨跌幅（主板10%/双创20%/北交所30%）、100 股整数倍委托及滑点成本给出建议与明确风险提示，不作收益保证。\n"
     "3. 回答简洁、结构化（使用简短分点与加粗结论）。\n"
-    "4. 如用户需求明确涉及跑回测、建自动策略、加预警或预填下单参数，可在回答末尾附带一个合法的 ```json 代码块（键为 \"drafts\" 数组）：\n"
-    "   - kind 可选: BACKTEST / STRATEGY / ALERT / ORDER_PREFILL。\n"
+    "4. 如用户需求明确涉及诊股决策仪表盘、跑回测、建自动策略、加预警或预填下单参数，可在回答末尾附带一个合法的 ```json 代码块（可含 \"drafts\" 与可选 \"dashboard\"）：\n"
+    "   - drafts 中 kind 可选: BACKTEST / STRATEGY / ALERT / ORDER_PREFILL。\n"
+    "   - dashboard（个股诊断时强烈建议输出）含: decision_signal(\"BUY\"|\"WATCH\"|\"SELL\"), sentiment_score(0-100整数), trend_label(\"看多\"|\"震荡\"|\"看空\"), "
+    "one_sentence(一句话核心结论), no_position_advice(空仓建议), has_position_advice(持仓建议), risk_alerts(数组), positive_catalysts(数组), "
+    "sniper_points({ideal_buy, secondary_buy, stop_loss, take_profit} 具体正数价格)。\n"
     "   - 仅给出参数草稿供用户点击确认，不可声称已自动成交。"
 )
 
@@ -208,12 +215,182 @@ def _is_local_host(host: str) -> bool:
     return h in ("127.0.0.1", "localhost", "::1") or h.startswith(("192.168.", "10.", "172.16.", "172.17."))
 
 
-def _extract_drafts_from_reply(raw_text: str) -> tuple[str, list[AIActionDraft]]:
-    """Extract optional ```json {"drafts": [...]} ``` block from LLM output and validate each item."""
+def _parse_pos_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        v = float(val)
+        return round(v, 2) if v > 0 else None
+    text = str(val).replace(",", "").strip()
+    m = re.search(r"\d+(?:\.\d+)?", text)
+    if not m:
+        return None
+    try:
+        v = float(m.group(0))
+        return round(v, 2) if v > 0 else None
+    except ValueError:
+        return None
+
+
+def _normalize_dashboard_dict(
+    raw_dash: dict[str, Any],
+    playbook: dict[str, Any],
+    factors: Optional[dict[str, Any]],
+    stock_quote: Optional[QuoteSnapshot],
+) -> AIDecisionDashboard:
+    sig_raw = str(raw_dash.get("decision_signal") or raw_dash.get("signal") or "").strip().upper()
+    if sig_raw in ("BUY", "买入", "STRONG_BUY", "看多买入"):
+        sig = "BUY"
+        sig_label = "买入"
+    elif sig_raw in ("SELL", "卖出", "REDUCE", "看空卖出"):
+        sig = "SELL"
+        sig_label = "卖出"
+    else:
+        sig = "WATCH"
+        sig_label = "观望"
+
+    try:
+        score = int(round(float(raw_dash.get("sentiment_score") or (factors or {}).get("trend_score") or 50)))
+    except Exception:
+        score = int((factors or {}).get("trend_score") or 50)
+    score = max(0, min(100, score))
+
+    trend_label = str(raw_dash.get("trend_label") or "").strip()
+    if not trend_label:
+        trend_label = "看多" if score >= 65 else ("看空" if score <= 38 else "震荡")
+
+    ref_p = stock_quote.price if stock_quote and stock_quote.price > 0 else float((factors or {}).get("current_price") or 0.0)
+    default_sniper = compute_default_sniper_points(factors or {}, ref_p)
+    raw_sniper = raw_dash.get("sniper_points") if isinstance(raw_dash.get("sniper_points"), dict) else {}
+    sniper_points: dict[str, Optional[float]] = {}
+    for k in ("ideal_buy", "secondary_buy", "stop_loss", "take_profit"):
+        sniper_points[k] = _parse_pos_float(raw_sniper.get(k)) or default_sniper.get(k)
+
+    pos_adv = raw_dash.get("position_advice") if isinstance(raw_dash.get("position_advice"), dict) else {}
+    no_pos = str(raw_dash.get("no_position_advice") or pos_adv.get("no_position") or "").strip()
+    has_pos = str(raw_dash.get("has_position_advice") or pos_adv.get("has_position") or "").strip()
+    risks = [str(x).strip() for x in (raw_dash.get("risk_alerts") or []) if str(x).strip()][:5]
+    cats = [str(x).strip() for x in (raw_dash.get("positive_catalysts") or []) if str(x).strip()][:5]
+
+    return AIDecisionDashboard(
+        decision_signal=sig,  # type: ignore[arg-type]
+        signal_label=sig_label,
+        sentiment_score=score,
+        trend_label=trend_label[:20],
+        playbook_id=str(playbook.get("id") or "all_round"),
+        playbook_name=str(playbook.get("name") or "综合决策仪表盘"),
+        one_sentence=str(raw_dash.get("one_sentence") or "").strip()[:240],
+        no_position_advice=no_pos[:220],
+        has_position_advice=has_pos[:220],
+        risk_alerts=risks,
+        positive_catalysts=cats,
+        sniper_points=sniper_points,
+    )
+
+
+def _build_factor_dashboard(
+    *,
+    playbook: dict[str, Any],
+    factors: Optional[dict[str, Any]],
+    stock_quote: Optional[QuoteSnapshot],
+    pos: Optional[PositionRecord] = None,
+    one_sentence: str = "",
+) -> Optional[AIDecisionDashboard]:
+    if not stock_quote and not (factors and factors.get("sufficient_data")):
+        return None
+    f = factors or {}
+    score = int(f.get("trend_score") or 50)
+    bias = f.get("bias_ma5_pct")
+    if score >= 68 and (bias is None or bias <= 5.5):
+        sig, sig_label, trend_label = "BUY", "买入", "看多"
+    elif score <= 38 or (bias is not None and bias > 9.0):
+        sig, sig_label, trend_label = "SELL", "卖出" if score <= 35 else "观望", "看空" if score <= 35 else "偏热震荡"
+        if sig == "WATCH":
+            sig_label = "观望"
+    else:
+        sig, sig_label = "WATCH", "观望"
+        trend_label = "偏多震荡" if score >= 55 else "震荡"
+
+    ref_p = stock_quote.price if stock_quote and stock_quote.price > 0 else float(f.get("current_price") or 0.0)
+    sniper = compute_default_sniper_points(f, ref_p)
+
+    cats: list[str] = []
+    risks: list[str] = []
+    if f.get("is_bullish_alignment"):
+        cats.append("MA5/MA10/MA20 呈多头排列，中期结构占优")
+    if f.get("donchian_signal") == "breakout_20_high":
+        cats.append(f"突破近20日唐奇安高点 {f.get('donchian_high_20')}")
+    if f.get("boll_squeeze_breakout") or f.get("boll_squeeze"):
+        cats.append(f"布林带处于收口/突破状态（带宽 {f.get('boll_bandwidth_pct')}%）")
+    if f.get("vcp_contraction_ratio") is not None and float(f["vcp_contraction_ratio"]) < 0.70:
+        cats.append(f"VCP 波动收敛显著（收敛比 {f['vcp_contraction_ratio']}）")
+    if f.get("obv_trend") == "rising":
+        cats.append("OBV 资金能量线呈上升趋势")
+    if not cats:
+        cats.append(f"当前量比 {f.get('volume_ratio_5d') or '--'}，KDJ 状态：{f.get('kdj_status') or '--'}")
+
+    if bias is not None and float(bias) > 5.0:
+        risks.append(f"MA5 乖离率偏高 ({bias:+.2f}%)，严禁盲目追高")
+    if f.get("kdj_status") == "超买":
+        risks.append(f"KDJ J={f.get('kdj_j')} 进入高位超买区，注意短线冲高回落")
+    if f.get("obv_trend") == "falling":
+        risks.append("OBV 能量线偏弱走低，需观察成交量能否跟上")
+    if f.get("max_drawdown_60_pct") and float(f["max_drawdown_60_pct"]) >= 18.0:
+        risks.append(f"近60日最大回撤达 {f['max_drawdown_60_pct']}%，控制单票仓位")
+    if not risks:
+        risks.append(f"严格以 ATR 止损位 {sniper.get('stop_loss') or '--'} 作为纪律防守底线")
+
+    ideal_b = sniper.get("ideal_buy")
+    sec_b = sniper.get("secondary_buy")
+    sl = sniper.get("stop_loss")
+    tp = sniper.get("take_profit")
+    no_pos = (
+        f"可重点盯防回踩 {ideal_b or '--'}（次优 {sec_b or '--'}）缩量承接机会，避免高乖离追涨。"
+        if sig != "SELL"
+        else f"当前结构偏弱/过热，空仓建议保持耐心观望，等待企稳信号或回踩 {sec_b or '--'}。"
+    )
+    if pos and pos.total_qty > 0:
+        has_pos = (
+            f"当前持仓 {pos.total_qty}股（成本 {pos.avg_cost:.2f}），建议以 {sl or '--'} 作纪律止损，"
+            f"上方关注 {tp or '--'} 分批兑现（T+1可用 {pos.available_qty}股）。"
+        )
+    else:
+        has_pos = f"若已持仓建议背靠 {sl or '--'} 持有防守，突破/上攻至 {tp or '--'} 附近留意止盈兑现。"
+
+    name = stock_quote.short_name if stock_quote else f.get("code", "")
+    summary_line = one_sentence.strip() or (
+        f"{name} 综合趋势评分 {score}/100（{f.get('ma_alignment', '震荡')}），"
+        f"MA5乖离 {f"{bias:+.2f}%" if bias is not None else '--'}，关键防守 {sl or '--'}。"
+    )
+
+    return AIDecisionDashboard(
+        decision_signal=sig,  # type: ignore[arg-type]
+        signal_label=sig_label,
+        sentiment_score=score,
+        trend_label=trend_label,
+        playbook_id=str(playbook.get("id") or "all_round"),
+        playbook_name=str(playbook.get("name") or "综合决策仪表盘"),
+        one_sentence=summary_line[:240],
+        no_position_advice=no_pos[:220],
+        has_position_advice=has_pos[:220],
+        risk_alerts=risks[:4],
+        positive_catalysts=cats[:4],
+        sniper_points=sniper,
+    )
+
+
+def _extract_structured_from_reply(
+    raw_text: str,
+    playbook: Optional[dict[str, Any]] = None,
+    factors: Optional[dict[str, Any]] = None,
+    stock_quote: Optional[QuoteSnapshot] = None,
+) -> tuple[str, list[AIActionDraft], Optional[AIDecisionDashboard]]:
+    """Extract optional trailing ```json {"drafts": [...], "dashboard": {...}} ``` blocks."""
     text = (raw_text or "").strip()
     drafts: list[AIActionDraft] = []
+    dashboard: Optional[AIDecisionDashboard] = None
     if not text:
-        return "", drafts
+        return "", drafts, None
 
     pattern = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
     matches = list(pattern.finditer(text))
@@ -227,32 +404,47 @@ def _extract_drafts_from_reply(raw_text: str) -> tuple[str, list[AIActionDraft]]
             parsed = json.loads(block)
         except json.JSONDecodeError:
             continue
-        if not isinstance(parsed, dict) or "drafts" not in parsed or not isinstance(parsed["drafts"], list):
+        if not isinstance(parsed, dict) or ("drafts" not in parsed and "dashboard" not in parsed):
             continue
 
-        validated: list[AIActionDraft] = []
-        for item in parsed["drafts"]:
-            if not isinstance(item, dict):
-                continue
-            kind = str(item.get("kind") or "").upper()
-            payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
-            title = str(item.get("title") or kind).strip()[:80]
-            summary = str(item.get("summary") or "").strip()[:160]
-            norm_payload = _validate_draft_payload(kind, payload)
-            if norm_payload is None:
-                continue
-            validated.append(
-                AIActionDraft(
-                    kind=kind,  # type: ignore[arg-type]
-                    title=title or kind,
-                    summary=summary,
-                    payload=norm_payload,
+        if isinstance(parsed.get("drafts"), list):
+            validated: list[AIActionDraft] = []
+            for item in parsed["drafts"]:
+                if not isinstance(item, dict):
+                    continue
+                kind = str(item.get("kind") or "").upper()
+                payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+                title = str(item.get("title") or kind).strip()[:80]
+                summary = str(item.get("summary") or "").strip()[:160]
+                norm_payload = _validate_draft_payload(kind, payload)
+                if norm_payload is None:
+                    continue
+                validated.append(
+                    AIActionDraft(
+                        kind=kind,  # type: ignore[arg-type]
+                        title=title or kind,
+                        summary=summary,
+                        payload=norm_payload,
+                    )
                 )
+            drafts = validated + drafts
+
+        if dashboard is None and isinstance(parsed.get("dashboard"), dict):
+            dashboard = _normalize_dashboard_dict(
+                parsed["dashboard"],
+                playbook or get_playbook("all_round"),
+                factors,
+                stock_quote,
             )
-        drafts = validated + drafts
+
         cleaned_text = (cleaned_text[: match.start()] + cleaned_text[match.end() :]).strip()
 
-    return cleaned_text, drafts[:4]
+    return cleaned_text, drafts[:4], dashboard
+
+
+def _extract_drafts_from_reply(raw_text: str) -> tuple[str, list[AIActionDraft]]:
+    cleaned_text, drafts, _ = _extract_structured_from_reply(raw_text)
+    return cleaned_text, drafts
 
 
 def _validate_draft_payload(kind: str, payload: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -963,20 +1155,23 @@ class AIAssistantService:
         stock_bars: Optional[list[dict]] = None,
         screener_resp: Optional[LimitUpScreenResponse] = None,
         user_id: str = "default",
+        stock_news: Optional[list[dict[str, str]]] = None,
     ) -> AIAskResponse:
         t0 = time.perf_counter()
         raw_cfg = self._get_raw_row(user_id=user_id)
         view = self._row_to_view(raw_cfg, user_id=user_id)
         endpoint_label = f"{view.host}:{view.port} · {view.model}"
 
-        context_text, target_code = self._assemble_context(
+        context_text, target_code, stock_factors, target_pos = self._assemble_context(
             req=req,
             state_payload=state_payload,
             stock_quote=stock_quote,
             stock_bars=stock_bars or [],
             screener_resp=screener_resp,
+            stock_news=stock_news or [],
         )
-        user_prompt = self._build_user_prompt(req, target_code, context_text)
+        playbook = get_playbook(req.playbook_id)
+        user_prompt = self._build_user_prompt(req, target_code, context_text, playbook)
 
         use_platform_trial = False
         trial_warnings: list[str] = []
@@ -1040,13 +1235,16 @@ class AIAssistantService:
                         f"使用平台 AI 通道（今日剩余 {rem}/{trial_limit} 次）"
                     )
             else:
-                fallback_reply, drafts = self._build_local_fallback(
+                fallback_reply, drafts, dash = self._build_local_fallback(
                     req=req,
                     target_code=target_code,
                     state_payload=state_payload,
                     stock_quote=stock_quote,
                     stock_bars=stock_bars or [],
                     screener_resp=screener_resp,
+                    playbook=playbook,
+                    stock_factors=stock_factors,
+                    target_pos=target_pos,
                 )
                 return AIAskResponse(
                     ok=True,
@@ -1056,19 +1254,25 @@ class AIAssistantService:
                     latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
                     reply=fallback_reply,
                     drafts=drafts,
+                    dashboard=dash,
+                    quant_factors=stock_factors or None,
+                    news_items=stock_news or [],
                     warnings=[
                         f"今日平台免费 AI 体验额度（{trial_limit} 次/天）已用完，已降级为本地量化规则摘要。"
                     ],
                     created_at=now_str(),
                 )
         else:
-            fallback_reply, drafts = self._build_local_fallback(
+            fallback_reply, drafts, dash = self._build_local_fallback(
                 req=req,
                 target_code=target_code,
                 state_payload=state_payload,
                 stock_quote=stock_quote,
                 stock_bars=stock_bars or [],
                 screener_resp=screener_resp,
+                playbook=playbook,
+                stock_factors=stock_factors,
+                target_pos=target_pos,
             )
             return AIAskResponse(
                 ok=True,
@@ -1078,6 +1282,9 @@ class AIAssistantService:
                 latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
                 reply=fallback_reply,
                 drafts=drafts,
+                dashboard=dash,
+                quant_factors=stock_factors or None,
+                news_items=stock_news or [],
                 warnings=[
                     "当前后台尚未配置平台 AI 接口，以上为基于本地行情与指标规则生成的量化摘要。"
                 ],
@@ -1209,7 +1416,19 @@ class AIAssistantService:
                 created_at=now_str(),
             )
 
-        clean_reply, drafts = _extract_drafts_from_reply(raw_content)
+        clean_reply, drafts, dashboard = _extract_structured_from_reply(
+            raw_content,
+            playbook=playbook,
+            factors=stock_factors,
+            stock_quote=stock_quote,
+        )
+        if dashboard is None and req.task_type == "DIAGNOSE_STOCK" and target_code:
+            dashboard = _build_factor_dashboard(
+                playbook=playbook,
+                factors=stock_factors,
+                stock_quote=stock_quote,
+                pos=target_pos,
+            )
         return AIAskResponse(
             ok=True,
             source="platform_trial_llm" if use_platform_trial else "llm",
@@ -1218,6 +1437,9 @@ class AIAssistantService:
             latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             reply=clean_reply or raw_content or "模型未返回有效文本内容。",
             drafts=drafts,
+            dashboard=dashboard,
+            quant_factors=stock_factors or None,
+            news_items=stock_news or [],
             warnings=trial_warnings,
             created_at=now_str(),
         )
@@ -1229,21 +1451,30 @@ class AIAssistantService:
         stock_quote: Optional[QuoteSnapshot],
         stock_bars: list[dict],
         screener_resp: Optional[LimitUpScreenResponse],
-    ) -> tuple[str, str]:
+        stock_news: Optional[list[dict[str, str]]] = None,
+    ) -> tuple[str, str, dict[str, Any], Optional[PositionRecord]]:
         sections: list[str] = []
         watchlist = state_payload.get("watchlist") or []
         target_code = (req.stock_code or "").strip()
         if not target_code and watchlist:
             target_code = str(watchlist[0].get("stock_code") or "")
 
+        stock_factors: dict[str, Any] = {}
+        target_pos: Optional[PositionRecord] = None
         if target_code and (stock_quote is not None or stock_bars):
             watch_item = next((w for w in watchlist if w.get("stock_code") == target_code), None)
             pos_raw = next(
                 (p for p in (state_payload.get("positions") or []) if p.get("stock_code") == target_code),
                 None,
             )
-            pos_obj = PositionRecord(**pos_raw) if pos_raw else None
-            sections.append(self._format_stock_context(target_code, watch_item, stock_quote, stock_bars, pos_obj))
+            target_pos = PositionRecord(**pos_raw) if pos_raw else None
+            ref_p = stock_quote.price if stock_quote else 0.0
+            stock_factors = compute_quant_factors(target_code, stock_bars, ref_p) if stock_bars else {}
+            sections.append(
+                self._format_stock_context(
+                    target_code, watch_item, stock_quote, stock_bars, target_pos, stock_factors, stock_news
+                )
+            )
 
         if screener_resp is not None:
             watch_codes = {str(w.get("stock_code")) for w in watchlist}
@@ -1252,7 +1483,7 @@ class AIAssistantService:
         if req.include_account:
             sections.append(self._format_account_context(state_payload))
 
-        return "\n\n".join(s for s in sections if s), target_code
+        return "\n\n".join(s for s in sections if s), target_code, stock_factors, target_pos
 
     @staticmethod
     def _format_stock_context(
@@ -1261,6 +1492,8 @@ class AIAssistantService:
         q: Optional[QuoteSnapshot],
         bars: list[dict],
         pos: Optional[PositionRecord],
+        factors: Optional[dict[str, Any]] = None,
+        stock_news: Optional[list[dict[str, str]]] = None,
     ) -> str:
         lines = [f"### 当前标的上下文 ({code})"]
         if q:
@@ -1307,11 +1540,27 @@ class AIAssistantService:
                 f"MACD(DIF={dif:.3f}, DEA={dea:.3f}, HIST={hist:.3f}) | 近20日高/低: {hi20:.2f}/{lo20:.2f} | "
                 f"近10日涨停日期: {', '.join(lu_recent) if lu_recent else '无'}"
             )
+            if factors and factors.get("sufficient_data"):
+                lines.append(
+                    f"- 量化多因子快照: 趋势评分={factors.get('trend_score')}/100 ({factors.get('ma_alignment')}) | "
+                    f"MA5乖离={factors.get('bias_ma5_pct')}% ({factors.get('bias_status')}) | "
+                    f"量比5日={factors.get('volume_ratio_5d') or '--'} | OBV={factors.get('obv_trend')} | MFI(14)={factors.get('mfi_14') or '--'}"
+                )
+                lines.append(
+                    f"- 通道/波动与风控参考: 布林(上={factors.get('boll_upper')}, 中={factors.get('boll_mid')}, 下={factors.get('boll_lower')}, 带宽={factors.get('boll_bandwidth_pct')}%, 收口={factors.get('boll_squeeze')}) | "
+                    f"唐奇安20日={factors.get('donchian_low_20')}~{factors.get('donchian_high_20')} ({factors.get('donchian_signal')}) | "
+                    f"ATR(14)={factors.get('atr_14')} ({factors.get('atr_pct')}%) | ATR止损={factors.get('atr_stop_loss_long')} | 追踪止损={factors.get('atr_trailing_stop_long')} | 2R止盈={factors.get('atr_take_profit_2r')} | "
+                    f"VCP收敛比={factors.get('vcp_contraction_ratio') or '--'} | KDJ({factors.get('kdj_k')}/{factors.get('kdj_d')}/{factors.get('kdj_j')} {factors.get('kdj_status')}) | ADX(14)={factors.get('adx_14') or '--'} ({factors.get('adx_regime')})"
+                )
             tail_bars = ", ".join(
                 f"{b['trade_date']}(收{float(b['close']):.2f}/{float(b.get('change_pct', 0.0)):+.2f}%)"
                 for b in ordered[-5:]
             )
             lines.append(f"- 近5日日线摘要: {tail_bars}")
+        if stock_news:
+            news_block = NewsIntelService.format_news_context(stock_news)
+            if news_block:
+                lines.append(news_block)
         return "\n".join(lines)
 
     @staticmethod
@@ -1369,17 +1618,29 @@ class AIAssistantService:
         )
 
     @staticmethod
-    def _build_user_prompt(req: AIAskRequest, target_code: str, context_text: str) -> str:
+    def _build_user_prompt(
+        req: AIAskRequest,
+        target_code: str,
+        context_text: str,
+        playbook: Optional[dict[str, Any]] = None,
+    ) -> str:
+        pb = playbook or get_playbook(req.playbook_id)
+        pb_block = ""
+        if req.task_type in ("DIAGNOSE_STOCK", "CHAT") and pb:
+            pb_block = f"\n\n### 选用分析战法：{pb['name']}\n{pb['instructions']}"
         task_goals = {
-            "DIAGNOSE_STOCK": f"请对标的 {target_code} 进行盘面、量价、均线/MACD 指标与操作风险诊断，给出关键支撑/压力位及建议参数草稿（如回测或预警思路）。",
+            "DIAGNOSE_STOCK": (
+                f"请严格依据【{pb['name']}】战法视角对标的 {target_code} 进行多因子盘面诊断，"
+                "给出空仓/持仓操作建议、风险警报与看点，并在末尾 ```json``` 块中附带完整 \"dashboard\"（含 4 个狙击点位 sniper_points）及建议参数 \"drafts\"。"
+            ),
             "SCREENER_SUMMARY": f"请梳理近 {req.screener_days} 日涨停股池的主线题材方向、连板梯队高度、大资金容量标的特征，并指出需规避的高位风险。",
             "DAILY_REVIEW": "请结合当前账户仓位、持仓盈亏、成交记录与风控配置，输出今日账户诊断与下一步仓位/风控改进建议。",
             "PARSE_BACKTEST_OR_RULE": "请将用户需求准确转译为客观分析与末尾 JSON drafts（BACKTEST / STRATEGY / ALERT / ORDER_PREFILL）。",
-            "CHAT": "请基于以上实时行情与模拟账户上下文回答用户问题。",
+            "CHAT": "请基于以上实时行情、多因子数据与模拟账户上下文回答用户问题。",
         }
         goal = task_goals.get(req.task_type, task_goals["CHAT"])
         extra = f"\n\n用户补充指令：{req.prompt.strip()}" if req.prompt.strip() else ""
-        return f"{context_text}\n\n### 任务目标\n{goal}{extra}"
+        return f"{context_text}{pb_block}\n\n### 任务目标\n{goal}{extra}"
 
     @classmethod
     def _build_local_fallback(
@@ -1390,8 +1651,12 @@ class AIAssistantService:
         stock_quote: Optional[QuoteSnapshot],
         stock_bars: list[dict],
         screener_resp: Optional[LimitUpScreenResponse],
-    ) -> tuple[str, list[AIActionDraft]]:
+        playbook: Optional[dict[str, Any]] = None,
+        stock_factors: Optional[dict[str, Any]] = None,
+        target_pos: Optional[PositionRecord] = None,
+    ) -> tuple[str, list[AIActionDraft], Optional[AIDecisionDashboard]]:
         drafts: list[AIActionDraft] = []
+        pb = playbook or get_playbook(req.playbook_id)
         if req.task_type == "SCREENER_SUMMARY" and screener_resp is not None:
             ind_cnt = Counter(it.industry or "未分类" for it in screener_resp.items)
             board_cnt = Counter(it.board for it in screener_resp.items)
@@ -1407,7 +1672,7 @@ class AIAssistantService:
                 f"- **高标活跃前排**：{top3 or '暂无'}。\n"
                 f"- **风险提示**：关注高换手多连板次日分歧承接情况，优先结合分时量价与止损风控。"
             )
-            return reply, drafts
+            return reply, drafts, None
 
         if req.task_type == "DAILY_REVIEW":
             acc = state_payload.get("account") or {}
@@ -1420,22 +1685,37 @@ class AIAssistantService:
                 f"- **当前持仓**：{len(pos)} 只标的中{f'（{pos_desc}）' if pos_desc else ''}，需注意当日新买入筹码受 T+1 限制次日方可卖出。\n"
                 f"- **风控建议**：建议为高频波动标的配置单票仓位上限及自动化止损/预警规则。"
             )
-            return reply, drafts
+            return reply, drafts, None
 
         if target_code and stock_quote:
+            f = stock_factors or (
+                compute_quant_factors(target_code, stock_bars, stock_quote.price) if stock_bars else {}
+            )
+            dash = _build_factor_dashboard(
+                playbook=pb,
+                factors=f,
+                stock_quote=stock_quote,
+                pos=target_pos,
+            )
             lines = [
-                f"### {stock_quote.short_name} ({target_code}) 本地量价与指标摘要",
+                f"### {stock_quote.short_name} ({target_code}) 本地多因子决策分析 · {pb['name']}",
                 f"- **最新盘面**：现价 **{stock_quote.price:.2f}** ({stock_quote.change_pct:+.2f}%)，换手率 **{stock_quote.turnover_ratio:.2f}%**，涨停 {stock_quote.limit_up:.2f} / 跌停 {stock_quote.limit_down:.2f}。",
             ]
-            if stock_bars and len(stock_bars) >= 20:
+            if f and f.get("sufficient_data"):
+                lines.append(
+                    f"- **均线与动量**：趋势评分 **{f.get('trend_score')}/100**（{f.get('ma_alignment')}），"
+                    f"MA5={f.get('ma5') or '--'} / MA20={f.get('ma20') or '--'}，MA5乖离 {f.get('bias_ma5_pct')}% ({f.get('bias_status')})。"
+                )
+                lines.append(
+                    f"- **通道与资金因子**：KDJ {f.get('kdj_status')} (J={f.get('kdj_j')})，OBV {f.get('obv_trend')}，"
+                    f"MFI(14)={f.get('mfi_14') or '--'}，ATR(14)={f.get('atr_14')}（风控止损 {f.get('atr_stop_loss_long')}）。"
+                )
+            elif stock_bars and len(stock_bars) >= 5:
                 ordered = sorted(stock_bars, key=lambda b: str(b["trade_date"]))
                 closes = [float(b["close"]) for b in ordered]
                 ma5 = compute_sma_series(closes, 5)[-1]
-                ma20 = compute_sma_series(closes, 20)[-1]
-                dif, dea, _ = compute_macd_series(closes, 12, 26, 9)[-1]
-                trend = "短期均线多头 (MA5 > MA20)" if (ma5 and ma20 and ma5 > ma20) else "短期均线偏弱 (MA5 ≤ MA20)"
-                macd_state = "DIF 位于 DEA 上方" if dif >= dea else "DIF 位于 DEA 下方"
-                lines.append(f"- **均线与趋势**：MA5={ma5 or '--'}，MA20={ma20 or '--'}，当前 **{trend}**；MACD {macd_state}。")
+                lines.append(f"- **均线参考**：MA5={ma5 or '--'}（历史日线条数较少，部分长周期因子待补齐）。")
+
             drafts.append(
                 AIActionDraft(
                     kind="BACKTEST",
@@ -1452,6 +1732,6 @@ class AIAssistantService:
                     ).model_dump(),
                 )
             )
-            return "\n".join(lines), drafts
+            return "\n".join(lines), drafts, dash
 
-        return "当前本地无足够标的数据可供分析，请先选择自选股或配置外部 AI 端口。", drafts
+        return "当前本地无足够标的数据可供分析，请先选择自选股或配置外部 AI 端口。", drafts, None
