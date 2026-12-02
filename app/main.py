@@ -27,6 +27,7 @@ from app.engine.clock import MarketClock
 from app.engine.daily_digest import DailyDigestService
 from app.engine.email_service import ResendEmailService
 from app.engine.market_feed import MarketDataManager, POPULAR_STOCKS
+from app.engine.money_flow import CapitalFlowService
 from app.engine.news_intel import NewsIntelService
 from app.engine.paper_broker import PaperBroker
 from app.engine.strategy_runner import StrategyRunner
@@ -132,6 +133,7 @@ class TradingAppContext:
         self.strategy_runner = StrategyRunner(self.db, self.broker)
         self.clock = MarketClock()
         self.news_intel = NewsIntelService(self.db, network_enabled=network_enabled)
+        self.money_flow = CapitalFlowService(network_enabled=network_enabled)
         self.feed = MarketDataManager(network_enabled=network_enabled, news_intel=self.news_intel)
         self.ai_assistant = AIAssistantService(
             self.db, allow_private_endpoints=self.allow_private_ai_endpoints
@@ -1344,7 +1346,42 @@ def create_app(
         uid = str(user["user_id"])
         acc = ctx.broker.get_account_row(user_id=uid)
         mode = MarketMode(acc["market_mode"])
-        return await asyncio.to_thread(ctx.feed.fetch_stock_detail, stock_code, mode)
+        q = ctx.feed.get_quote(stock_code, mode=mode)
+        detail, flow = await asyncio.gather(
+            asyncio.to_thread(ctx.feed.fetch_stock_detail, stock_code, mode),
+            asyncio.to_thread(ctx.money_flow.fetch_stock_money_flow, stock_code, 10, q),
+        )
+        detail["money_flow"] = flow
+        return detail
+
+    @app.get("/api/stocks/{stock_code}/money-flow")
+    async def get_stock_money_flow(
+        stock_code: str,
+        days: int = Query(default=10, ge=3, le=30),
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        uid = str(user["user_id"])
+        acc = ctx.broker.get_account_row(user_id=uid)
+        mode = MarketMode(acc["market_mode"])
+        q = ctx.feed.get_quote(stock_code, mode=mode)
+        return await asyncio.to_thread(ctx.money_flow.fetch_stock_money_flow, stock_code, days, q)
+
+    @app.get("/api/market/money-flow")
+    async def get_market_money_flow(
+        direction: str = Query(default="in"),
+        sort_by: str = Query(default="netamount"),
+        limit: int = Query(default=25, ge=5, le=50),
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        uid = str(user["user_id"])
+        watch_codes = {code for code, _ in ctx.get_watchlist_items(user_id=uid)}
+        return await asyncio.to_thread(
+            ctx.money_flow.fetch_market_money_flow,
+            direction=direction,
+            sort_by=sort_by,
+            limit=limit,
+            watch_codes=watch_codes,
+        )
 
     @app.post("/api/orders")
     async def place_order(
@@ -1651,8 +1688,9 @@ def create_app(
 
         bars: list[dict] = []
         stock_news: list[dict[str, str]] = []
+        stock_flow: Optional[dict[str, Any]] = None
         if target_code:
-            bars, stock_news = await asyncio.gather(
+            bars, stock_news, stock_flow = await asyncio.gather(
                 asyncio.to_thread(ctx.feed.fetch_daily_kline, target_code, 90),
                 asyncio.to_thread(
                     ctx.news_intel.fetch_stock_news,
@@ -1660,6 +1698,7 @@ def create_app(
                     quote.short_name if quote else "",
                     5,
                 ),
+                asyncio.to_thread(ctx.money_flow.fetch_stock_money_flow, target_code, 10, quote),
             )
 
         screener_resp = None
@@ -1683,6 +1722,7 @@ def create_app(
             screener_resp,
             uid,
             stock_news,
+            stock_flow,
         )
         if res.source == "platform_trial_llm":
             await ctx.broadcast_state(user_id=uid)

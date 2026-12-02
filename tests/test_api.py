@@ -398,3 +398,98 @@ def test_sina_fallback_news_intel_and_daily_digest(tmp_path: Path) -> None:
         admin_news = client.get("/api/admin/news-config")
         assert admin_news.status_code == 200
         assert admin_news.json()["bocha_configured"] is True
+
+
+def test_capital_flow_endpoints_and_sina_parser(tmp_path: Path) -> None:
+    import httpx
+    from app.engine.money_flow import CapitalFlowService
+
+    def mock_flow_http(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "ssl_qsfx_lscjfb" in url:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "opendate": "2026-12-01",
+                        "trade": "1481.06",
+                        "changeratio": "0.0106",
+                        "netamount": "610000000",
+                        "ratioamount": "0.1074",
+                        "r0_net": "590000000",
+                        "r1_net": "18000000",
+                        "r2_net": "2000000",
+                        "r3_net": "0",
+                    }
+                ],
+            )
+        if "ssl_bkzj_bk" in url:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "category": "new_dzxx",
+                        "name": "电子信息",
+                        "avg_price": "12.45",
+                        "avg_changeratio": "0.0281",
+                        "inamount": "92800000000",
+                        "outamount": "73500000000",
+                        "netamount": "19300000000",
+                        "ratioamount": "0.1112",
+                        "ts_symbol": "sz300366",
+                        "ts_name": "创意信息",
+                        "ts_changeratio": "0.2003",
+                    }
+                ],
+            )
+        if "ssl_bkzj_ssggzj" in url:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "symbol": "sh600519",
+                        "name": "贵州茅台",
+                        "trade": "1481.06",
+                        "changeratio": "0.0106",
+                        "amount": "5600000000",
+                        "inamount": "3100000000",
+                        "outamount": "2500000000",
+                        "netamount": "600000000",
+                        "ratioamount": "0.107",
+                        "r0_net": "590000000",
+                        "r0_ratio": "0.105",
+                        "r3_net": "-12000000",
+                    }
+                ],
+            )
+        return httpx.Response(404)
+
+    app = create_app(
+        db_path=tmp_path / "flow_test.db",
+        network_enabled=False,
+        enable_background_loop=False,
+        auth_required=False,
+    )
+    app.state.ctx.money_flow = CapitalFlowService(
+        network_enabled=True,
+        http_client_factory=lambda t: httpx.Client(transport=httpx.MockTransport(mock_flow_http), timeout=t),
+    )
+
+    with TestClient(app) as client:
+        st_flow = client.get("/api/stocks/600519/money-flow?days=10")
+        assert st_flow.status_code == 200
+        sf_json = st_flow.json()
+        assert sf_json["source"] == "sina_moneyflow"
+        assert sf_json["summary"]["latest_main_net"] == 608000000.0
+        assert sf_json["summary"]["latest_super_net"] == 590000000.0
+
+        detail = client.get("/api/stocks/600519/detail")
+        assert detail.status_code == 200
+        assert detail.json()["money_flow"]["summary"]["latest_main_net"] == 608000000.0
+
+        mkt_flow = client.get("/api/market/money-flow?direction=in&sort_by=r0_net&limit=10")
+        assert mkt_flow.status_code == 200
+        mf_json = mkt_flow.json()
+        assert mf_json["sectors_in"][0]["name"] == "电子信息"
+        assert mf_json["stocks"][0]["stock_code"] == "600519"
+        assert mf_json["stocks"][0]["in_watchlist"] is True

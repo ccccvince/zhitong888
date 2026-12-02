@@ -18,6 +18,7 @@ from app.engine.market_feed import (
     is_limit_up_bar,
 )
 from app.engine.quant_factors import compute_default_sniper_points, compute_quant_factors
+from app.engine.money_flow import CapitalFlowService
 from app.engine.news_intel import NewsIntelService
 from app.engine.strategy_playbooks import get_playbook
 from app.models import (
@@ -1156,6 +1157,7 @@ class AIAssistantService:
         screener_resp: Optional[LimitUpScreenResponse] = None,
         user_id: str = "default",
         stock_news: Optional[list[dict[str, str]]] = None,
+        stock_flow: Optional[dict[str, Any]] = None,
     ) -> AIAskResponse:
         t0 = time.perf_counter()
         raw_cfg = self._get_raw_row(user_id=user_id)
@@ -1169,6 +1171,7 @@ class AIAssistantService:
             stock_bars=stock_bars or [],
             screener_resp=screener_resp,
             stock_news=stock_news or [],
+            stock_flow=stock_flow,
         )
         playbook = get_playbook(req.playbook_id)
         user_prompt = self._build_user_prompt(req, target_code, context_text, playbook)
@@ -1452,6 +1455,7 @@ class AIAssistantService:
         stock_bars: list[dict],
         screener_resp: Optional[LimitUpScreenResponse],
         stock_news: Optional[list[dict[str, str]]] = None,
+        stock_flow: Optional[dict[str, Any]] = None,
     ) -> tuple[str, str, dict[str, Any], Optional[PositionRecord]]:
         sections: list[str] = []
         watchlist = state_payload.get("watchlist") or []
@@ -1472,7 +1476,7 @@ class AIAssistantService:
             stock_factors = compute_quant_factors(target_code, stock_bars, ref_p) if stock_bars else {}
             sections.append(
                 self._format_stock_context(
-                    target_code, watch_item, stock_quote, stock_bars, target_pos, stock_factors, stock_news
+                    target_code, watch_item, stock_quote, stock_bars, target_pos, stock_factors, stock_news, stock_flow
                 )
             )
 
@@ -1494,6 +1498,7 @@ class AIAssistantService:
         pos: Optional[PositionRecord],
         factors: Optional[dict[str, Any]] = None,
         stock_news: Optional[list[dict[str, str]]] = None,
+        stock_flow: Optional[dict[str, Any]] = None,
     ) -> str:
         lines = [f"### 当前标的上下文 ({code})"]
         if q:
@@ -1557,6 +1562,10 @@ class AIAssistantService:
                 for b in ordered[-5:]
             )
             lines.append(f"- 近5日日线摘要: {tail_bars}")
+        if stock_flow:
+            flow_line = CapitalFlowService.format_flow_context(stock_flow)
+            if flow_line:
+                lines.append(flow_line)
         if stock_news:
             news_block = NewsIntelService.format_news_context(stock_news)
             if news_block:
