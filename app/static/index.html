@@ -7,43 +7,46 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%23111824'/%3E%3Crect x='1' y='1' width='34' height='34' rx='8' fill='none' stroke='%23ef4444' stroke-opacity='0.55' stroke-width='1.5'/%3E%3Cpath d='M9 12v14M27 8v12' stroke='%2322c55e' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='7' y='15' width='4' height='7' rx='1' fill='%2322c55e'/%3E%3Cpath d='M18 9v17' stroke='%23ef4444' stroke-width='2' stroke-linecap='round'/%3E%3Crect x='16' y='12' width='4' height='10' rx='1' fill='%23ef4444'/%3E%3Crect x='25' y='9' width='4' height='8' rx='1' fill='%23f59e0b'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --bg-root: #0b0e14;
-      --bg-card: #131722;
-      --bg-elevated: #1a1f2e;
-      --bg-hover: #22283a;
-      --border: #242b3d;
-      --border-soft: rgba(255, 255, 255, 0.06);
-      --text-main: #eaecef;
-      --text-dim: #848e9c;
-      --text-muted: #5e6673;
+      --bg-root: #070a12;
+      --bg-card: #0e1422;
+      --bg-elevated: #141c2f;
+      --bg-hover: #1b253d;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.24);
+      --border-soft: rgba(255, 255, 255, 0.055);
+      --text-main: #edf1f7;
+      --text-dim: #8b98b0;
+      --text-muted: #606e87;
       --up: #f23645;
       --up-soft: rgba(242, 54, 69, 0.14);
-      --down: #089981;
-      --down-soft: rgba(8, 153, 129, 0.15);
-      --accent: #2962ff;
-      --accent-soft: rgba(41, 98, 255, 0.15);
-      --amber: #f0b90b;
-      --amber-soft: rgba(240, 185, 11, 0.14);
-      --radius: 10px;
+      --down: #10b981;
+      --down-soft: rgba(16, 185, 129, 0.14);
+      --accent: #4468ff;
+      --accent-indigo: #635bff;
+      --accent-soft: rgba(68, 104, 255, 0.15);
+      --amber: #f5b942;
+      --amber-soft: rgba(245, 185, 66, 0.13);
+      --radius: 12px;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: rgba(132, 142, 156, 0.25) transparent; }
+    * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: rgba(139, 152, 176, 0.25) transparent; }
     *::-webkit-scrollbar { width: 5px; height: 5px; }
     *::-webkit-scrollbar-track { background: transparent; }
-    *::-webkit-scrollbar-thumb { background: rgba(132, 142, 156, 0.22); border-radius: 999px; }
-    *::-webkit-scrollbar-thumb:hover { background: rgba(132, 142, 156, 0.42); }
+    *::-webkit-scrollbar-thumb { background: rgba(139, 152, 176, 0.22); border-radius: 999px; }
+    *::-webkit-scrollbar-thumb:hover { background: rgba(139, 152, 176, 0.42); }
     html, body {
       overflow-x: clip;
       max-width: 100%;
     }
     body {
       background:
-        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(41, 98, 255, 0.08), transparent 70%),
+        radial-gradient(ellipse 70% 42% at 18% -8%, rgba(68, 104, 255, 0.10), transparent 65%),
+        radial-gradient(ellipse 60% 38% at 86% -10%, rgba(99, 91, 255, 0.08), transparent 65%),
         var(--bg-root);
       color: var(--text-main);
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
       font-size: 13px;
-      line-height: 1.45;
+      line-height: 1.48;
       min-height: 100vh;
       -webkit-font-smoothing: antialiased;
     }
@@ -60,17 +63,18 @@
     }
     button { cursor: pointer; border: none; background: transparent; }
 
-    /* Institutional Workstation Topbar */
+    /* Institutional Obsidian Topbar */
     .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 8px 16px;
-      background: rgba(19, 23, 34, 0.92);
-      backdrop-filter: blur(14px);
+      gap: 12px;
+      padding: 10px 20px;
+      background: rgba(10, 14, 24, 0.84);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 6px 28px rgba(0, 0, 0, 0.34);
       position: sticky;
       top: 0;
       z-index: 30;
@@ -79,20 +83,20 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 9px;
+      gap: 10px;
     }
     .brand-logo {
-      width: 32px; height: 32px;
-      border-radius: 8px;
-      background: linear-gradient(145deg, rgba(242, 54, 69, 0.2), rgba(240, 185, 11, 0.14));
-      border: 1px solid rgba(242, 54, 69, 0.4);
-      box-shadow: 0 2px 12px rgba(242, 54, 69, 0.18);
+      width: 34px; height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(68, 104, 255, 0.22), rgba(99, 91, 255, 0.14));
+      border: 1px solid rgba(99, 102, 241, 0.42);
+      box-shadow: 0 2px 14px rgba(68, 104, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
       display: grid; place-items: center;
       flex-shrink: 0;
     }
-    .brand-title-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
-    .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.3px; white-space: nowrap; color: #fff; }
-    .brand-sub { font-size: 10.5px; color: var(--text-dim); white-space: nowrap; }
+    .brand-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
+    .brand h1 { font-size: 15.5px; font-weight: 700; letter-spacing: 0.4px; white-space: nowrap; color: #f8fafc; }
+    .brand-sub { font-size: 10px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; margin-top: 1px; }
     @media (max-width: 1440px) {
       .brand-sub { display: none; }
     }
@@ -100,10 +104,10 @@
       .brand-badge { display: none; }
     }
     .brand-badge {
-      font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.6px;
       padding: 1px 6px; border-radius: 5px;
-      background: linear-gradient(135deg, rgba(242,54,69,0.2), rgba(240,185,11,0.16));
-      border: 1px solid rgba(240,185,11,0.38); color: #fcd34d;
+      background: linear-gradient(135deg, rgba(68,104,255,0.22), rgba(99,91,255,0.18));
+      border: 1px solid rgba(129,140,248,0.4); color: #c7d2fe;
     }
     .ico {
       width: 14px; height: 14px;
@@ -194,9 +198,9 @@
     .main-nav {
       display: inline-flex;
       align-items: center;
-      background: var(--bg-root);
+      background: rgba(7, 10, 18, 0.72);
       border: 1px solid var(--border);
-      border-radius: 9px;
+      border-radius: 10px;
       padding: 3px;
       gap: 2px;
     }
@@ -204,20 +208,20 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 5px 11px;
+      padding: 6px 12px;
       border-radius: 7px;
       font-size: 12px;
       font-weight: 500;
       color: var(--text-dim);
       white-space: nowrap;
-      transition: all 0.15s;
+      transition: all 0.16s ease;
     }
-    .main-nav-btn:hover { color: var(--text-main); background: rgba(255,255,255,0.04); }
+    .main-nav-btn:hover { color: #f8fafc; background: rgba(255,255,255,0.05); }
     .main-nav-btn.active {
-      background: linear-gradient(180deg, #356bff, #2454dc);
+      background: linear-gradient(135deg, #3b6bff, #5b50ff);
       color: #fff;
       font-weight: 600;
-      box-shadow: 0 2px 10px rgba(41, 98, 255, 0.35);
+      box-shadow: 0 2px 14px rgba(68, 104, 255, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.2);
     }
     .nav-cnt {
       font-size: 10px;
@@ -256,41 +260,53 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 5px 11px;
-      border-radius: 7px;
+      padding: 6px 12px;
+      border-radius: 8px;
       font-size: 12px;
       font-weight: 500;
       color: var(--text-main);
-      background: var(--bg-elevated);
+      background: rgba(20, 28, 47, 0.9);
       border: 1px solid var(--border);
       text-decoration: none;
       white-space: nowrap;
-      transition: background 0.15s, border-color 0.15s, transform 0.12s;
+      transition: background 0.16s, border-color 0.16s, box-shadow 0.16s, transform 0.12s;
     }
-    .btn:hover { background: var(--bg-hover); border-color: #36415c; }
+    .btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-amber {
-      background: linear-gradient(135deg, rgba(240, 185, 11, 0.2), rgba(245, 158, 11, 0.1));
-      border-color: rgba(240, 185, 11, 0.45);
-      color: #fbd34d;
+      background: linear-gradient(135deg, rgba(245, 185, 66, 0.18), rgba(245, 158, 11, 0.08));
+      border-color: rgba(245, 185, 66, 0.42);
+      color: #fde08a;
     }
-    .btn-amber:hover { background: rgba(240, 185, 11, 0.26); border-color: rgba(240, 185, 11, 0.7); }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn-primary:hover { background: #1e53e5; }
+    .btn-amber:hover { background: rgba(245, 185, 66, 0.25); border-color: rgba(245, 185, 66, 0.68); }
+    .btn-primary {
+      background: linear-gradient(135deg, #3b6bff, #5b50ff);
+      border-color: rgba(129, 140, 248, 0.55);
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(68, 104, 255, 0.28);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #4b78ff, #6c61ff);
+      box-shadow: 0 4px 16px rgba(68, 104, 255, 0.42);
+    }
     .btn-danger { background: var(--up-soft); border-color: rgba(242, 54, 69, 0.4); color: #fda4af; }
     .btn-danger:hover { background: rgba(242, 54, 69, 0.24); }
 
     /* Container, Views & Index Ribbon */
-    .container { padding: 12px 16px 26px; max-width: 1780px; margin: 0 auto; }
+    .container { padding: 14px 20px 30px; max-width: 1780px; margin: 0 auto; }
     .view-section { display: none; }
     .view-section.active { display: block; }
     .view-hd {
       display: flex; align-items: center; justify-content: space-between;
-      flex-wrap: wrap; gap: 10px;
-      padding: 11px 16px; margin-bottom: 12px;
-      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+      flex-wrap: wrap; gap: 12px;
+      padding: 13px 18px; margin-bottom: 14px;
+      background: linear-gradient(90deg, rgba(68, 104, 255, 0.07), rgba(14, 20, 34, 0.96) 36%);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--radius);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
-    .view-hd h2 { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+    .view-hd h2 { font-size: 15.5px; font-weight: 700; letter-spacing: 0.2px; display: flex; align-items: center; gap: 8px; color: #f8fafc; }
     .strategy-workspace {
       display: grid;
       grid-template-columns: minmax(0, 1.4fr) 410px;
@@ -329,22 +345,23 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      background: linear-gradient(180deg, rgba(26, 31, 46, 0.65), var(--bg-card));
+      background: linear-gradient(180deg, rgba(20, 28, 47, 0.72), var(--bg-card));
       border: 1px solid var(--border);
-      border-top: 2px solid var(--border);
-      border-radius: 9px;
-      padding: 8px 12px;
+      border-top: 2px solid rgba(148, 163, 184, 0.2);
+      border-radius: 11px;
+      padding: 10px 14px;
       min-width: 0;
       cursor: pointer;
-      transition: border-color 0.15s, background 0.15s, transform 0.14s, box-shadow 0.15s;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      transition: border-color 0.16s, background 0.16s, transform 0.14s, box-shadow 0.16s;
     }
-    .index-chip.is-up { border-top-color: rgba(242, 54, 69, 0.72); }
-    .index-chip.is-down { border-top-color: rgba(8, 153, 129, 0.72); }
+    .index-chip.is-up { border-top-color: rgba(242, 54, 69, 0.78); }
+    .index-chip.is-down { border-top-color: rgba(16, 185, 129, 0.78); }
     .index-chip:hover {
-      border-color: rgba(41, 98, 255, 0.55);
+      border-color: rgba(99, 102, 241, 0.55);
       background: var(--bg-elevated);
       transform: translateY(-1px);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
     }
     .index-chip > div { min-width: 0; }
     .index-name { font-weight: 600; font-size: 12.5px; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -372,15 +389,17 @@
       margin-bottom: 12px;
     }
     .kpi-card {
-      background: linear-gradient(180deg, rgba(26, 31, 46, 0.5), var(--bg-card));
+      background: linear-gradient(180deg, rgba(20, 28, 47, 0.62), var(--bg-card));
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 10px 13px;
-      transition: border-color 0.2s, background 0.2s;
+      padding: 12px 15px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      transition: border-color 0.2s, background 0.2s, transform 0.15s;
     }
-    .kpi-card.kpi-focus { border-top: 2px solid rgba(41, 98, 255, 0.75); }
-    .kpi-card.is-up { border-top: 2px solid var(--up); background: linear-gradient(180deg, rgba(242, 54, 69, 0.1), var(--bg-card)); }
-    .kpi-card.is-down { border-top: 2px solid var(--down); background: linear-gradient(180deg, rgba(8, 153, 129, 0.1), var(--bg-card)); }
+    .kpi-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .kpi-card.kpi-focus { border-top: 2px solid rgba(68, 104, 255, 0.85); }
+    .kpi-card.is-up { border-top: 2px solid var(--up); background: linear-gradient(180deg, rgba(242, 54, 69, 0.11), var(--bg-card)); }
+    .kpi-card.is-down { border-top: 2px solid var(--down); background: linear-gradient(180deg, rgba(16, 185, 129, 0.11), var(--bg-card)); }
     .kpi-label { font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
     .kpi-val { font-size: 18px; font-weight: 700; color: #fff; }
     .kpi-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
@@ -395,40 +414,45 @@
     .col-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
     .card {
-      background: var(--bg-card);
+      background: linear-gradient(180deg, rgba(20, 28, 47, 0.55), var(--bg-card) 120px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       overflow: hidden;
-      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.045);
     }
     .card-hd {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 14px;
+      padding: 11px 16px;
       border-bottom: 1px solid var(--border);
-      background: rgba(26, 31, 46, 0.35);
+      background: rgba(20, 28, 47, 0.42);
       font-weight: 600;
       font-size: 13px;
+      color: #f1f5f9;
     }
-    .card-bd { padding: 12px 14px; }
+    .card-bd { padding: 14px 16px; }
 
     /* Inputs */
     .input {
       width: 100%;
       max-width: 100%;
       min-width: 0;
-      background: var(--bg-root);
+      background: rgba(7, 10, 18, 0.85);
       border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 7px 10px;
-      font-size: 12px;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 12.5px;
       color: var(--text-main);
       overflow: hidden;
       text-overflow: ellipsis;
-      transition: border-color 0.15s;
+      transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
     }
-    .input:focus { border-color: var(--accent); }
+    .input:focus {
+      border-color: var(--accent);
+      background: rgba(10, 14, 26, 0.98);
+      box-shadow: 0 0 0 3px rgba(68, 104, 255, 0.18);
+    }
 
     /* Watchlist */
     .search-wrap { position: relative; padding: 9px 12px; border-bottom: 1px solid var(--border); }
@@ -765,10 +789,14 @@
     .card.ledger-expanded .ai-feed,
     .card.ledger-expanded #scrBody { max-height: 540px !important; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.045); white-space: nowrap; }
-    th { color: var(--text-dim); font-weight: 500; position: sticky; top: 0; background: var(--bg-card); z-index: 2; }
+    th, td { padding: 9px 11px; text-align: right; border-bottom: 1px solid rgba(148,163,184,0.08); white-space: nowrap; }
+    th {
+      color: var(--text-dim); font-size: 11px; font-weight: 600; letter-spacing: 0.25px;
+      position: sticky; top: 0; background: #101728; z-index: 2;
+    }
     th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
-    tbody tr:hover { background: rgba(255,255,255,0.025); }
+    tbody tr { transition: background 0.12s ease; }
+    tbody tr:hover { background: rgba(68, 104, 255, 0.06); }
     .tag {
       display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600;
     }
@@ -884,29 +912,106 @@
     .auth-gate {
       position: fixed; inset: 0; z-index: 95;
       background:
-        radial-gradient(circle at 18% 20%, rgba(41, 98, 255, 0.16), transparent 45%),
-        radial-gradient(circle at 82% 80%, rgba(242, 54, 69, 0.12), transparent 45%),
-        rgba(11, 14, 20, 0.96);
-      backdrop-filter: blur(14px);
-      display: none; align-items: center; justify-content: center; padding: 18px;
+        radial-gradient(ellipse 68% 58% at 24% 38%, rgba(68, 104, 255, 0.14), transparent 62%),
+        radial-gradient(ellipse 56% 52% at 76% 42%, rgba(99, 91, 255, 0.16), transparent 60%),
+        linear-gradient(180deg, #070a12 0%, #090e1c 58%, #0b1528 100%);
+      display: none; align-items: center; justify-content: center;
+      padding: 24px; overflow-y: auto;
     }
     .auth-gate.open { display: flex; }
+    .auth-globe-bg {
+      position: fixed; left: 50%; bottom: -160px; transform: translateX(-50%);
+      width: min(1240px, 118vw); height: 420px; pointer-events: none; opacity: 0.45; z-index: 0;
+    }
+    .auth-shell {
+      position: relative; z-index: 1;
+      width: 100%; max-width: 1040px;
+      display: grid; grid-template-columns: minmax(0, 1.15fr) 416px;
+      gap: 44px; align-items: center;
+    }
+    .auth-hero { display: flex; flex-direction: column; gap: 20px; }
+    .auth-kicker {
+      display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(68, 104, 255, 0.12); border: 1px solid rgba(129, 140, 248, 0.32);
+      color: #c7d2fe; font-size: 11.5px; font-weight: 600; letter-spacing: 0.5px;
+    }
+    .auth-headline-wrap {
+      padding-left: 16px;
+      border-left: 3px solid #4468ff;
+    }
+    .auth-headline {
+      font-size: 38px; line-height: 1.18; font-weight: 700; letter-spacing: -0.6px; color: #f8fafc;
+    }
+    .auth-headline em {
+      font-style: italic; font-weight: 600;
+      background: linear-gradient(90deg, #8fa8ff 0%, #a78bfa 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .auth-lead {
+      margin-top: 10px; font-size: 14px; line-height: 1.65; color: #9aa7bf; max-width: 500px;
+    }
+    .auth-desk-card {
+      background: linear-gradient(180deg, rgba(20, 26, 44, 0.82), rgba(11, 15, 27, 0.92));
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 16px; padding: 18px 20px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45), 0 0 60px rgba(99, 91, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .auth-desk-hd {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; color: var(--text-dim); margin-bottom: 12px;
+      padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+    }
+    .auth-desk-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) 92px 74px;
+      gap: 12px; align-items: center; padding: 9px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.07);
+      font-size: 12.5px; color: #e2e8f0;
+    }
+    .auth-desk-row:last-child { border-bottom: none; padding-bottom: 2px; }
+    .auth-desk-bar {
+      height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); overflow: hidden;
+    }
+    .auth-desk-bar > span {
+      display: block; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #4468ff, #818cf8);
+    }
+    .auth-desk-pill {
+      text-align: center; font-size: 10.5px; padding: 3px 8px; border-radius: 6px;
+      background: rgba(148, 163, 184, 0.08); border: 1px solid rgba(148, 163, 184, 0.16); color: #cbd5e1;
+    }
+    .auth-trust-row {
+      display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #8b98b0;
+    }
+    .auth-trust-item { display: inline-flex; align-items: center; gap: 6px; }
+    .auth-trust-dot { width: 6px; height: 6px; border-radius: 50%; background: #6366f1; box-shadow: 0 0 8px rgba(99, 102, 241, 0.8); }
     .auth-card {
-      width: 100%; max-width: 420px;
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: 14px; padding: 24px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      width: 100%; max-width: 416px;
+      background: rgba(14, 20, 34, 0.90);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 16px; padding: 26px 26px 24px;
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.07);
     }
     .auth-tabs {
       display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
-      background: var(--bg-root); border: 1px solid var(--border);
-      border-radius: 9px; padding: 3px; margin: 14px 0 16px;
+      background: rgba(7, 10, 18, 0.8); border: 1px solid var(--border);
+      border-radius: 10px; padding: 3px; margin: 16px 0 18px;
     }
     .auth-tab {
-      padding: 7px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
-      color: var(--text-dim); text-align: center; transition: all 0.15s;
+      padding: 8px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+      color: var(--text-dim); text-align: center; transition: all 0.16s;
     }
-    .auth-tab.active { background: var(--accent); color: #fff; }
+    .auth-tab:hover { color: #e2e8f0; }
+    .auth-tab.active {
+      background: linear-gradient(135deg, #3b6bff, #5b50ff);
+      color: #fff;
+      box-shadow: 0 2px 12px rgba(68, 104, 255, 0.35);
+    }
+    @media (max-width: 920px) {
+      .auth-shell { grid-template-columns: 1fr; max-width: 440px; gap: 20px; }
+      .auth-hero { display: none; }
+    }
     .role-badge {
       font-size: 10px; padding: 1px 6px; border-radius: 999px; font-weight: 700;
       background: var(--amber-soft); color: #fcd34d; border: 1px solid rgba(240, 185, 11, 0.35);
@@ -1021,7 +1126,9 @@
       <div>
         <div class="brand-title-row">
           <h1>智瞳量化</h1>
+          <span class="brand-badge">PRO</span>
         </div>
+        <div class="brand-sub">ZHITONG QUANT</div>
       </div>
     </div>
 
@@ -1727,94 +1834,166 @@
     </div>
   </div>
 
-  <!-- Auth Login / Email Register Gate -->
+  <!-- Auth Login / Email Register Gate (Institutional Quant Portal) -->
   <div id="authGate" class="auth-gate" role="dialog" aria-modal="true" aria-label="账号登录">
-    <div class="auth-card">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
-            <path d="M5.5 11v9" stroke="#22c55e" stroke-width="1.9" stroke-linecap="round"/>
-            <rect x="3.7" y="13" width="3.6" height="5" rx="0.9" fill="#22c55e"/>
-            <path d="M13 7.5v13.5" stroke="#ef4444" stroke-width="1.9" stroke-linecap="round"/>
-            <rect x="11.2" y="10" width="3.6" height="8" rx="0.9" fill="#ef4444"/>
-            <path d="M20.5 5v12.5" stroke="#f59e0b" stroke-width="1.9" stroke-linecap="round"/>
-            <rect x="18.7" y="7.5" width="3.6" height="7" rx="0.9" fill="#f59e0b"/>
-            <path d="M4 23.5h19.5" stroke="#3b82f6" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.75"/>
-          </svg>
-        </div>
-        <div>
-          <div style="font-size:16px;font-weight:700;">智瞳量化 · A股 AI 盯盘终端</div>
-          <div id="authSubtitle" style="font-size:11.5px;color:var(--text-dim);">独立模拟账户 · 支持邮箱验证码注册</div>
-        </div>
-      </div>
+    <svg class="auth-globe-bg" viewBox="0 0 1200 420" fill="none" aria-hidden="true">
+      <defs>
+        <radialGradient id="globeGlow" cx="50%" cy="100%" r="75%">
+          <stop offset="0%" stop-color="#3b6bff" stop-opacity="0.32" />
+          <stop offset="60%" stop-color="#4f46e5" stop-opacity="0.08" />
+          <stop offset="100%" stop-color="#070a12" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="600" cy="430" rx="540" ry="330" fill="url(#globeGlow)" />
+      <ellipse cx="600" cy="440" rx="520" ry="310" stroke="rgba(99,140,255,0.22)" stroke-width="1" stroke-dasharray="3 6" />
+      <ellipse cx="600" cy="440" rx="410" ry="260" stroke="rgba(99,140,255,0.18)" stroke-width="1" />
+      <ellipse cx="600" cy="440" rx="290" ry="205" stroke="rgba(99,140,255,0.15)" stroke-width="1" stroke-dasharray="2 5" />
+      <path d="M120 400 Q600 110 1080 400" stroke="rgba(129,140,248,0.22)" stroke-width="1" />
+      <path d="M220 410 Q600 170 980 410" stroke="rgba(56,189,248,0.18)" stroke-width="1" />
+      <circle cx="420" cy="240" r="2.5" fill="#60a5fa" />
+      <circle cx="600" cy="182" r="3" fill="#818cf8" />
+      <circle cx="775" cy="242" r="2.5" fill="#60a5fa" />
+      <circle cx="515" cy="205" r="2" fill="#38bdf8" />
+      <circle cx="695" cy="208" r="2" fill="#a78bfa" />
+    </svg>
 
-      <div class="auth-tabs">
-        <button id="tabAuthLogin" class="auth-tab active" onclick="switchAuthTab('login')">账号登录</button>
-        <button id="tabAuthReg" class="auth-tab" onclick="switchAuthTab('register')">邮箱注册</button>
-      </div>
-
-      <div id="authLoginPane">
-        <div class="form-row">
-          <div class="form-lbl"><span>用户名 或 邮箱</span></div>
-          <input id="loginUsername" class="input" autocomplete="username" placeholder="输入用户名或已绑定邮箱" onkeydown="if(event.key==='Enter')submitAuthLogin()" />
+    <div class="auth-shell">
+      <!-- Left Editorial Quant Showcase (CATS + alphaAI inspired) -->
+      <div class="auth-hero">
+        <div class="auth-kicker">
+          <span style="width:7px;height:7px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981;"></span>
+          <span>ZHITONG QUANT · A股智能量化交易终端</span>
         </div>
-        <div class="form-row">
-          <div class="form-lbl">
-            <span>密码</span>
-            <button type="button" style="font-size:11px;color:var(--accent);" onclick="switchAuthTab('reset')">忘记密码 / 邮箱重置</button>
+
+        <div class="auth-headline-wrap">
+          <h2 class="auth-headline">全链路 A 股量化<br /><em>弱转强与智能盯盘</em>平台</h2>
+          <p class="auth-lead">
+            集实时行情、五档 T+1 模拟撮合、三大弱转强策略引擎、20 日行业冷热轮动矩阵、主力资金流与 AI 决策仪表盘于一体的个人量化工作台。
+          </p>
+        </div>
+
+        <div class="auth-desk-card">
+          <div class="auth-desk-hd">
+            <span style="font-weight:600;color:#e2e8f0;">Strategy Desk · 智瞳核心策略台</span>
+            <span>Real-time Engine</span>
           </div>
-          <input id="loginPassword" type="password" class="input" autocomplete="current-password" placeholder="请输入密码" onkeydown="if(event.key==='Enter')submitAuthLogin()" />
-        </div>
-        <button id="btnLoginSubmit" class="order-cta buy" style="background:var(--accent);margin-top:6px;" onclick="submitAuthLogin()">登录进入盯盘工作台</button>
-      </div>
-
-      <div id="authRegisterPane" style="display:none;">
-        <div id="regEmailRow" class="form-row">
-          <div class="form-lbl"><span>邮箱地址</span><span id="regEmailTag" class="muted">接收验证码</span></div>
-          <div style="display:grid;grid-template-columns:1fr auto;gap:6px;">
-            <input id="regEmail" type="email" class="input" autocomplete="email" placeholder="example@domain.com" />
-            <button id="btnSendRegCode" type="button" class="btn btn-amber" onclick="sendEmailCode('REGISTER','regEmail','btnSendRegCode')">发送验证码</button>
+          <div class="auth-desk-row">
+            <span>① 连板/涨停分歧修复转强</span>
+            <div class="auth-desk-bar"><span style="width:88%;"></span></div>
+            <span class="auth-desk-pill">情绪博弈</span>
           </div>
-        </div>
-        <div id="regEmailCodeRow" class="form-row">
-          <div class="form-lbl"><span>邮箱验证码</span><span class="muted">10 分钟内有效</span></div>
-          <input id="regEmailCode" class="input num" maxlength="10" placeholder="输入邮箱收到的 6 位数字验证码" />
-        </div>
-        <div class="form-row">
-          <div class="form-lbl"><span>用户名 (2~32位)</span></div>
-          <input id="regUsername" class="input" autocomplete="username" placeholder="字母/数字/中文/下划线" />
-        </div>
-        <div class="form-row">
-          <div class="form-lbl"><span>登录密码 (至少6位)</span></div>
-          <input id="regPassword" type="password" class="input" autocomplete="new-password" placeholder="设置不少于 6 位的密码" onkeydown="if(event.key==='Enter')submitAuthRegister()" />
-        </div>
-        <div id="regInviteRow" class="form-row" style="display:none;">
-          <div class="form-lbl"><span>邀请码</span><span class="muted">管理员开启邀请制时填写</span></div>
-          <input id="regInviteCode" class="input num" placeholder="如 ZT-XXXXXX-XXXX" onkeydown="if(event.key==='Enter')submitAuthRegister()" />
-        </div>
-        <button id="btnRegSubmit" class="order-cta buy" style="background:var(--accent);margin-top:6px;" onclick="submitAuthRegister()">注册并创建独立模拟盘</button>
-      </div>
-
-      <div id="authResetPane" style="display:none;">
-        <div class="form-row">
-          <div class="form-lbl"><span>注册邮箱</span><button type="button" style="font-size:11px;color:var(--accent);" onclick="switchAuthTab('login')">← 返回登录</button></div>
-          <div style="display:grid;grid-template-columns:1fr auto;gap:6px;">
-            <input id="resetEmail" type="email" class="input" placeholder="输入账号绑定的邮箱" />
-            <button id="btnSendResetCode" type="button" class="btn btn-amber" onclick="sendEmailCode('RESET_PASSWORD','resetEmail','btnSendResetCode')">发送验证码</button>
+          <div class="auth-desk-row">
+            <span>② 趋势缩量回调止跌转强</span>
+            <div class="auth-desk-bar"><span style="width:78%;"></span></div>
+            <span class="auth-desk-pill">波段低吸</span>
+          </div>
+          <div class="auth-desk-row">
+            <span>③ 20日板块冰点轮动补涨</span>
+            <div class="auth-desk-bar"><span style="width:84%;"></span></div>
+            <span class="auth-desk-pill">高低切换</span>
+          </div>
+          <div class="auth-desk-row">
+            <span>④ T+1 自动盯盘与回测风控</span>
+            <div class="auth-desk-bar"><span style="width:94%;"></span></div>
+            <span class="auth-desk-pill">运行就绪</span>
           </div>
         </div>
-        <div class="form-row">
-          <div class="form-lbl"><span>6位邮箱验证码</span></div>
-          <input id="resetEmailCode" class="input num" placeholder="输入邮件里的验证码" />
+
+        <div class="auth-trust-row">
+          <span class="auth-trust-item"><span class="auth-trust-dot"></span>A股真实 T+1 / 涨跌停撮合</span>
+          <span class="auth-trust-item"><span class="auth-trust-dot"></span>每日快照冻结 · 次日复盘</span>
+          <span class="auth-trust-item"><span class="auth-trust-dot"></span>独立隔离模拟资金账户</span>
         </div>
-        <div class="form-row">
-          <div class="form-lbl"><span>新密码 (至少6位)</span></div>
-          <input id="resetNewPwd" type="password" class="input" placeholder="输入新密码" onkeydown="if(event.key==='Enter')submitResetPassword()" />
-        </div>
-        <button id="btnResetSubmit" class="order-cta buy" style="background:var(--accent);margin-top:6px;" onclick="submitResetPassword()">验证邮箱并重置密码</button>
       </div>
 
-      <div id="authErrBox" class="notice-box" style="display:none;border-color:rgba(239,68,68,0.45);color:#fca5a5;margin-top:10px;"></div>
+      <!-- Right Frosted Glass Auth Desk -->
+      <div class="auth-card">
+        <div style="display:flex;align-items:center;gap:11px;">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+              <path d="M5.5 11v9" stroke="#22c55e" stroke-width="1.9" stroke-linecap="round"/>
+              <rect x="3.7" y="13" width="3.6" height="5" rx="0.9" fill="#22c55e"/>
+              <path d="M13 7.5v13.5" stroke="#ef4444" stroke-width="1.9" stroke-linecap="round"/>
+              <rect x="11.2" y="10" width="3.6" height="8" rx="0.9" fill="#ef4444"/>
+              <path d="M20.5 5v12.5" stroke="#f59e0b" stroke-width="1.9" stroke-linecap="round"/>
+              <rect x="18.7" y="7.5" width="3.6" height="7" rx="0.9" fill="#f59e0b"/>
+              <path d="M4 23.5h19.5" stroke="#60a5fa" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.85"/>
+            </svg>
+          </div>
+          <div>
+            <div style="font-size:16.5px;font-weight:700;color:#f8fafc;">登录智瞳量化</div>
+            <div id="authSubtitle" style="font-size:11.5px;color:var(--text-dim);margin-top:1px;">独立模拟账户 · 支持邮箱验证码注册</div>
+          </div>
+        </div>
+
+        <div class="auth-tabs">
+          <button id="tabAuthLogin" class="auth-tab active" onclick="switchAuthTab('login')">账号登录</button>
+          <button id="tabAuthReg" class="auth-tab" onclick="switchAuthTab('register')">邮箱注册</button>
+        </div>
+
+        <div id="authLoginPane">
+          <div class="form-row">
+            <div class="form-lbl"><span>用户名 或 邮箱</span></div>
+            <input id="loginUsername" class="input" autocomplete="username" placeholder="输入用户名或已绑定邮箱" onkeydown="if(event.key==='Enter')submitAuthLogin()" />
+          </div>
+          <div class="form-row">
+            <div class="form-lbl">
+              <span>密码</span>
+              <button type="button" style="font-size:11px;color:#8fa8ff;" onclick="switchAuthTab('reset')">忘记密码 / 邮箱重置</button>
+            </div>
+            <input id="loginPassword" type="password" class="input" autocomplete="current-password" placeholder="请输入密码" onkeydown="if(event.key==='Enter')submitAuthLogin()" />
+          </div>
+          <button id="btnLoginSubmit" class="order-cta buy" style="background:linear-gradient(135deg,#3b6bff,#5b50ff);box-shadow:0 6px 20px rgba(68,104,255,0.34);margin-top:10px;" onclick="submitAuthLogin()">登录模拟交易工作台</button>
+        </div>
+
+        <div id="authRegisterPane" style="display:none;">
+          <div id="regEmailRow" class="form-row">
+            <div class="form-lbl"><span>邮箱地址</span><span id="regEmailTag" class="muted">接收验证码</span></div>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:6px;">
+              <input id="regEmail" type="email" class="input" autocomplete="email" placeholder="example@domain.com" />
+              <button id="btnSendRegCode" type="button" class="btn btn-amber" onclick="sendEmailCode('REGISTER','regEmail','btnSendRegCode')">发送验证码</button>
+            </div>
+          </div>
+          <div id="regEmailCodeRow" class="form-row">
+            <div class="form-lbl"><span>邮箱验证码</span><span class="muted">10 分钟内有效</span></div>
+            <input id="regEmailCode" class="input num" maxlength="10" placeholder="输入邮箱收到的 6 位数字验证码" />
+          </div>
+          <div class="form-row">
+            <div class="form-lbl"><span>用户名 (2~32位)</span></div>
+            <input id="regUsername" class="input" autocomplete="username" placeholder="字母/数字/中文/下划线" />
+          </div>
+          <div class="form-row">
+            <div class="form-lbl"><span>登录密码 (至少6位)</span></div>
+            <input id="regPassword" type="password" class="input" autocomplete="new-password" placeholder="设置不少于 6 位的密码" onkeydown="if(event.key==='Enter')submitAuthRegister()" />
+          </div>
+          <div id="regInviteRow" class="form-row" style="display:none;">
+            <div class="form-lbl"><span>邀请码</span><span class="muted">管理员开启邀请制时填写</span></div>
+            <input id="regInviteCode" class="input num" placeholder="如 ZT-XXXXXX-XXXX" onkeydown="if(event.key==='Enter')submitAuthRegister()" />
+          </div>
+          <button id="btnRegSubmit" class="order-cta buy" style="background:linear-gradient(135deg,#3b6bff,#5b50ff);box-shadow:0 6px 20px rgba(68,104,255,0.34);margin-top:10px;" onclick="submitAuthRegister()">注册并创建独立模拟盘</button>
+        </div>
+
+        <div id="authResetPane" style="display:none;">
+          <div class="form-row">
+            <div class="form-lbl"><span>注册邮箱</span><button type="button" style="font-size:11px;color:#8fa8ff;" onclick="switchAuthTab('login')">← 返回登录</button></div>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:6px;">
+              <input id="resetEmail" type="email" class="input" placeholder="输入账号绑定的邮箱" />
+              <button id="btnSendResetCode" type="button" class="btn btn-amber" onclick="sendEmailCode('RESET_PASSWORD','resetEmail','btnSendResetCode')">发送验证码</button>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-lbl"><span>6位邮箱验证码</span></div>
+            <input id="resetEmailCode" class="input num" placeholder="输入邮件里的验证码" />
+          </div>
+          <div class="form-row">
+            <div class="form-lbl"><span>新密码 (至少6位)</span></div>
+            <input id="resetNewPwd" type="password" class="input" placeholder="输入新密码" onkeydown="if(event.key==='Enter')submitResetPassword()" />
+          </div>
+          <button id="btnResetSubmit" class="order-cta buy" style="background:linear-gradient(135deg,#3b6bff,#5b50ff);box-shadow:0 6px 20px rgba(68,104,255,0.34);margin-top:10px;" onclick="submitResetPassword()">验证邮箱并重置密码</button>
+        </div>
+
+        <div id="authErrBox" class="notice-box" style="display:none;border-color:rgba(239,68,68,0.45);color:#fca5a5;margin-top:10px;"></div>
+      </div>
     </div>
   </div>
 
