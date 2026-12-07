@@ -196,3 +196,58 @@ def test_api_weak_to_strong_and_default_domain(tmp_path: Path):
         assert "pattern_counts" in data
         assert "items" in data
         assert data["total_scanned"] > 0
+
+        # 20-day sector heat matrix endpoint
+        sh_resp = client.get("/api/screener/sector-heat", params={"days": 20, "sort_by": "rebound"})
+        assert sh_resp.status_code == 200
+        sh = sh_resp.json()
+        assert len(sh["dates"]) >= 10
+        assert len(sh["sectors"]) >= 10
+        for row in sh["sectors"]:
+            assert 0.0 <= row["close_heat"] <= 100.0
+            assert len(row["scores"]) == len(sh["dates"])
+
+        # Snapshot persistence + next-day review endpoint
+        db = app.state.ctx.db
+        inserted = db.save_w2s_snapshot(
+            "2026-12-06",
+            "2026-12-06 10:30:00",
+            [
+                {
+                    "stock_code": "600519",
+                    "short_name": "贵州茅台",
+                    "board": "主板",
+                    "industry": "食品饮料",
+                    "pattern_type": "TREND_PULLBACK",
+                    "pattern_label": "趋势止跌转强",
+                    "score": 84,
+                    "strength_grade": "S",
+                    "last_price": 1400.0,
+                    "change_pct": 4.2,
+                    "reasons": ["缩量回踩后放量收复"],
+                }
+            ],
+        )
+        assert inserted == 1
+        # Second save on same date/code must not overwrite frozen snapshot_price
+        inserted2 = db.save_w2s_snapshot(
+            "2026-12-06",
+            "2026-12-06 15:00:00",
+            [
+                {
+                    "stock_code": "600519",
+                    "short_name": "贵州茅台",
+                    "pattern_type": "TREND_PULLBACK",
+                    "pattern_label": "趋势止跌转强",
+                    "score": 90,
+                    "last_price": 1500.0,
+                }
+            ],
+        )
+        assert inserted2 == 0
+        rev_resp = client.get("/api/screener/weak-to-strong/review", params={"date": "2026-12-06"})
+        assert rev_resp.status_code == 200
+        rev = rev_resp.json()
+        assert rev["trade_date"] == "2026-12-06"
+        assert rev["total_count"] == 1
+        assert rev["items"][0]["snapshot_price"] == 1400.0

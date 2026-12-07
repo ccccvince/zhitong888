@@ -30,6 +30,7 @@ from app.engine.market_feed import MarketDataManager, POPULAR_STOCKS
 from app.engine.money_flow import CapitalFlowService
 from app.engine.news_intel import NewsIntelService
 from app.engine.paper_broker import PaperBroker
+from app.engine.sector_heat import SectorHeatService
 from app.engine.strategy_runner import StrategyRunner
 from app.engine.weak_to_strong import screen_weak_to_strong_stocks
 from app.models import (
@@ -137,6 +138,7 @@ class TradingAppContext:
         self.news_intel = NewsIntelService(self.db, network_enabled=network_enabled)
         self.money_flow = CapitalFlowService(network_enabled=network_enabled)
         self.feed = MarketDataManager(network_enabled=network_enabled, news_intel=self.news_intel)
+        self.sector_heat = SectorHeatService(self.feed)
         self.ai_assistant = AIAssistantService(
             self.db, allow_private_endpoints=self.allow_private_ai_endpoints
         )
@@ -634,11 +636,17 @@ def create_app(
 
     @app.get("/")
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(
+            STATIC_DIR / "index.html",
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
 
     @app.get("/admin")
     async def admin_page() -> FileResponse:
-        return FileResponse(STATIC_DIR / "admin.html")
+        return FileResponse(
+            STATIC_DIR / "admin.html",
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
 
     @app.get("/favicon.ico")
     async def favicon() -> Response:
@@ -1246,7 +1254,7 @@ def create_app(
     ) -> dict[str, Any]:
         uid = str(user["user_id"])
         watch_items = ctx.get_watchlist_items(user_id=uid)
-        return await asyncio.to_thread(
+        res = await asyncio.to_thread(
             screen_weak_to_strong_stocks,
             ctx.feed,
             watch_items=watch_items,
@@ -1256,6 +1264,85 @@ def create_app(
             keyword=q,
             flow_service=ctx.money_flow,
         )
+        # Auto-freeze today's unfiltered weak-to-strong batch (anti-lookahead snapshot)
+        if pattern.upper() == "ALL" and not only_watchlist and not q.strip() and res.get("items"):
+            tdate = str(res.get("scanned_at") or now_str())[:10]
+            ctx.db.save_w2s_snapshot(tdate, str(res.get("scanned_at") or now_str()), res["items"])
+        return res
+
+    @app.get("/api/screener/sector-heat")
+    async def get_sector_heat_matrix(
+        days: int = Query(default=20, ge=10, le=30),
+        date: str = Query(default=""),
+        sort_by: str = Query(default="heat"),
+        q: str = Query(default=""),
+        refresh: bool = Query(default=False),
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            ctx.sector_heat.get_heat_matrix,
+            days=days,
+            as_of_date=date,
+            sort_by=sort_by,
+            keyword=q,
+            force_refresh=refresh,
+        )
+
+    @app.get("/api/screener/weak-to-strong/review")
+    async def get_weak_to_strong_review(
+        date: str = Query(default=""),
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        dates = ctx.db.list_w2s_snapshot_dates(limit=20)
+        if not dates:
+            return {
+                "trade_date": "",
+                "available_dates": [],
+                "snapshot_time": "",
+                "total_count": 0,
+                "win_rate_pct": 0.0,
+                "avg_return_pct": 0.0,
+                "best_item": None,
+                "items": [],
+            }
+        target_date = date.strip() if date.strip() in dates else dates[0]
+        snap_items = ctx.db.get_w2s_snapshot(target_date)
+        code_pairs = [(it["stock_code"], it["short_name"]) for it in snap_items]
+        quotes = await asyncio.to_thread(ctx.feed.fetch_real_quotes, code_pairs) if code_pairs else {}
+
+        enriched: list[dict[str, Any]] = []
+        rets: list[float] = []
+        wins = 0
+        for it in snap_items:
+            q_obj = quotes.get(it["stock_code"])
+            cur_px = round(q_obj.price, 2) if q_obj and q_obj.price > 0 else it["snapshot_price"]
+            snap_px = float(it["snapshot_price"] or 0.0)
+            ret_pct = round(((cur_px - snap_px) / snap_px) * 100.0, 2) if snap_px > 0 else 0.0
+            rets.append(ret_pct)
+            if ret_pct > 0:
+                wins += 1
+            enriched.append(
+                {
+                    **it,
+                    "current_price": cur_px,
+                    "return_since_snapshot_pct": ret_pct,
+                }
+            )
+        enriched.sort(key=lambda x: (x["return_since_snapshot_pct"], x["score"]), reverse=True)
+        win_rate = round((wins / len(enriched)) * 100.0, 1) if enriched else 0.0
+        avg_ret = round(sum(rets) / len(rets), 2) if rets else 0.0
+        best_item = enriched[0] if enriched else None
+        snap_time = snap_items[0]["snapshot_time"] if snap_items else ""
+        return {
+            "trade_date": target_date,
+            "available_dates": dates,
+            "snapshot_time": snap_time,
+            "total_count": len(enriched),
+            "win_rate_pct": win_rate,
+            "avg_return_pct": avg_ret,
+            "best_item": best_item,
+            "items": enriched,
+        }
 
     @app.post("/api/watchlist")
     async def add_watchlist(

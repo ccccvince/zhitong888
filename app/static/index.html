@@ -1981,9 +1981,20 @@
         min_score: 58,
         only_watchlist: false,
         q: "",
+        tier: "top10",
       },
       w2sResult: null,
       w2sRunning: false,
+      sectorHeatParams: {
+        date: "",
+        sort_by: "rebound",
+        q: "",
+      },
+      sectorHeatData: null,
+      sectorHeatLoading: false,
+      w2sReviewDate: "",
+      w2sReviewData: null,
+      w2sReviewLoading: false,
       marketFlowParams: { direction: "in", sort_by: "netamount", limit: 25 },
       marketFlowData: null,
       marketFlowLoading: false,
@@ -3368,7 +3379,9 @@
       if (!wrap) return;
       renderScreenerPanel(wrap);
       if (state.screenerTab === "weak_to_strong") {
+        if (!state.sectorHeatData && !state.sectorHeatLoading) loadSectorHeat();
         if (!state.w2sResult && !state.w2sRunning) loadWeakToStrongScreener();
+        if (!state.w2sReviewData && !state.w2sReviewLoading) loadW2SReview();
       } else {
         if (!state.screenerResult && !state.screenerRunning) loadLimitUpScreener();
       }
@@ -3431,56 +3444,391 @@
 
     function renderWeakToStrongPanel(wrap) {
       const wp = state.w2sParams;
+      const hp = state.sectorHeatParams;
       wrap.innerHTML = `
-        <div class="scr-panel">
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:12px;">
-            <div style="padding:10px 12px;border-radius:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.22);cursor:pointer;" onclick="setW2SPattern('DIVERGENCE_REPAIR')">
-              <div style="font-weight:700;font-size:12.5px;color:#fca5a5;">① 连板/涨停后分歧转强</div>
-              <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">前日连板晋级失败或炸板回落，次日开盘快速修复并反包封板/走趋势新高</div>
+        <div class="scr-panel" style="display:flex;flex-direction:column;gap:14px;">
+          <!-- 1. 20-Day Sector Rotation Heat Matrix (Cold -> Hot Weak-to-Strong) -->
+          <div style="padding:12px 14px;border-radius:12px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div>
+                <div style="font-size:13.5px;font-weight:700;color:var(--text-main);display:flex;align-items:center;gap:8px;">
+                  <span>板块 20 日冷→热轮动热力图</span>
+                  <span id="shReboundBadge" style="font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(239,68,68,0.16);color:#fca5a5;border:1px solid rgba(239,68,68,0.35);">冰点转强监测</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">18 个申万核心行业近 20 个交易日热度矩阵（0 深蓝冰点 → 100 深红主线），一眼捕捉冷转热高低切换；点击板块可联动下方选股</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <input id="shKeyword" class="input" style="width:120px;padding:4px 8px;font-size:11.5px;" value="${esc(hp.q)}" placeholder="搜索板块..." oninput="onSectorHeatFilter()" />
+                <select id="shSortBy" class="input" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="loadSectorHeat()">
+                  <option value="rebound" ${hp.sort_by === "rebound" ? "selected" : ""}>冰点转强优先</option>
+                  <option value="heat" ${hp.sort_by === "heat" ? "selected" : ""}>按收盘热度</option>
+                  <option value="delta_5d" ${hp.sort_by === "delta_5d" ? "selected" : ""}>按 5 日升温</option>
+                </select>
+                <div style="display:inline-flex;align-items:center;gap:4px;">
+                  <button class="q-pill" onclick="stepSectorHeatDate(-1)" title="前一个交易日">&lt;</button>
+                  <select id="shDateSelect" class="input num" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="loadSectorHeat()"></select>
+                  <button class="q-pill" onclick="stepSectorHeatDate(1)" title="后一个交易日">&gt;</button>
+                </div>
+                <button class="q-pill" onclick="loadSectorHeat(true)">刷新</button>
+              </div>
             </div>
-            <div style="padding:10px 12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);cursor:pointer;" onclick="setW2SPattern('TREND_PULLBACK')">
-              <div style="font-weight:700;font-size:12.5px;color:#7dd3fc;">② 趋势回调止跌转强</div>
-              <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">上升趋势中缩量回调或跌破短均线诱空，放量中大阳线一举收复失地</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-dim);margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+              <span id="shRangeText">加载近 20 个交易日行业热度矩阵中...</span>
+              <span style="display:inline-flex;align-items:center;gap:6px;">
+                <span>冷 0</span>
+                <span style="display:inline-block;width:96px;height:8px;border-radius:4px;background:linear-gradient(90deg,#1d4e89,#6ba3be,#e9e5c9,#ee9b4b,#c83e37);"></span>
+                <span>100 热</span>
+              </span>
             </div>
-            <div style="padding:10px 12px;border-radius:10px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.22);cursor:pointer;" onclick="setW2SPattern('SECTOR_CATCHUP')">
-              <div style="font-weight:700;font-size:12.5px;color:#fcd34d;">③ 板块轮动补涨/掉队转强</div>
-              <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">板块核心股走高后，原本偏弱折价的同题材标的突然放量拉升、高低切换</div>
+            <div id="shMatrixBody" style="overflow-x:auto;"></div>
+            <div id="shStatusBar" class="num" style="margin-top:8px;padding:6px 10px;border-radius:8px;background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.12);font-size:11.5px;color:#cbd5e1;">
+              将鼠标悬停在任意色块上查看当日精确热度与涨跌幅；点击板块行可联动筛选该行业弱转强标的
             </div>
           </div>
-          <div class="scr-toolbar">
-            <div>
-              <div class="form-lbl"><span>弱转强模式</span></div>
-              <select id="w2sPattern" class="input" onchange="loadWeakToStrongScreener()">
-                <option value="ALL" ${wp.pattern === "ALL" ? "selected" : ""}>全部弱转强模式</option>
-                <option value="DIVERGENCE_REPAIR" ${wp.pattern === "DIVERGENCE_REPAIR" ? "selected" : ""}>① 分歧转强 (炸板/涨停修复)</option>
-                <option value="TREND_PULLBACK" ${wp.pattern === "TREND_PULLBACK" ? "selected" : ""}>② 趋势回调止跌转强</option>
-                <option value="SECTOR_CATCHUP" ${wp.pattern === "SECTOR_CATCHUP" ? "selected" : ""}>③ 板块轮动补涨转强</option>
-              </select>
+
+          <!-- 2. Weak-to-Strong Screener (Top 10 vs Full Pool) -->
+          <div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:12px;">
+              <div style="padding:10px 12px;border-radius:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.22);cursor:pointer;" onclick="setW2SPattern('DIVERGENCE_REPAIR')">
+                <div style="font-weight:700;font-size:12.5px;color:#fca5a5;">① 连板/涨停后分歧转强</div>
+                <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">前日连板晋级失败或炸板回落，次日开盘快速修复并反包封板/走趋势新高</div>
+              </div>
+              <div style="padding:10px 12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);cursor:pointer;" onclick="setW2SPattern('TREND_PULLBACK')">
+                <div style="font-weight:700;font-size:12.5px;color:#7dd3fc;">② 趋势回调止跌转强</div>
+                <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">上升趋势中缩量回调或跌破短均线诱空，放量中大阳线一举收复失地</div>
+              </div>
+              <div style="padding:10px 12px;border-radius:10px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.22);cursor:pointer;" onclick="setW2SPattern('SECTOR_CATCHUP')">
+                <div style="font-weight:700;font-size:12.5px;color:#fcd34d;">③ 板块轮动补涨/掉队转强</div>
+                <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">板块核心股走高后，原本偏弱折价的同题材标的突然放量拉升、高低切换</div>
+              </div>
             </div>
-            <div>
-              <div class="form-lbl"><span>最低强度评分</span></div>
-              <select id="w2sMinScore" class="input" onchange="loadWeakToStrongScreener()">
-                <option value="45" ${wp.min_score === 45 ? "selected" : ""}>≥ 45 分 (宽松观察)</option>
-                <option value="58" ${wp.min_score === 58 ? "selected" : ""}>≥ 58 分 (标准弱转强)</option>
-                <option value="70" ${wp.min_score === 70 ? "selected" : ""}>≥ 70 分 (A级强确认)</option>
-                <option value="82" ${wp.min_score === 82 ? "selected" : ""}>≥ 82 分 (S级极强)</option>
-              </select>
+            <div class="scr-toolbar">
+              <div>
+                <div class="form-lbl"><span>弱转强模式</span></div>
+                <select id="w2sPattern" class="input" onchange="loadWeakToStrongScreener()">
+                  <option value="ALL" ${wp.pattern === "ALL" ? "selected" : ""}>全部弱转强模式</option>
+                  <option value="DIVERGENCE_REPAIR" ${wp.pattern === "DIVERGENCE_REPAIR" ? "selected" : ""}>① 分歧转强 (炸板/涨停修复)</option>
+                  <option value="TREND_PULLBACK" ${wp.pattern === "TREND_PULLBACK" ? "selected" : ""}>② 趋势回调止跌转强</option>
+                  <option value="SECTOR_CATCHUP" ${wp.pattern === "SECTOR_CATCHUP" ? "selected" : ""}>③ 板块轮动补涨转强</option>
+                </select>
+              </div>
+              <div>
+                <div class="form-lbl"><span>结果分层</span></div>
+                <select id="w2sTier" class="input" onchange="onW2STierChange()">
+                  <option value="top10" ${wp.tier === "top10" ? "selected" : ""}>每日优选 (Top 10)</option>
+                  <option value="all" ${wp.tier === "all" ? "selected" : ""}>全池观察 (全部命中)</option>
+                </select>
+              </div>
+              <div>
+                <div class="form-lbl"><span>最低强度评分</span></div>
+                <select id="w2sMinScore" class="input" onchange="loadWeakToStrongScreener()">
+                  <option value="45" ${wp.min_score === 45 ? "selected" : ""}>≥ 45 分 (宽松观察)</option>
+                  <option value="58" ${wp.min_score === 58 ? "selected" : ""}>≥ 58 分 (标准弱转强)</option>
+                  <option value="70" ${wp.min_score === 70 ? "selected" : ""}>≥ 70 分 (A级强确认)</option>
+                  <option value="82" ${wp.min_score === 82 ? "selected" : ""}>≥ 82 分 (S级极强)</option>
+                </select>
+              </div>
+              <div>
+                <div class="form-lbl"><span>代码 / 名称 / 行业</span></div>
+                <input id="w2sKeyword" class="input" value="${esc(wp.q)}" placeholder="输入关键词后回车..." onkeydown="if(event.key==='Enter')loadWeakToStrongScreener()" />
+              </div>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;height:30px;cursor:pointer;">
+                <input id="w2sOnlyWatch" type="checkbox" ${wp.only_watchlist ? "checked" : ""} onchange="loadWeakToStrongScreener()" />
+                <span>仅扫自选股</span>
+              </label>
+              <button id="btnW2SRun" class="btn btn-primary" onclick="loadWeakToStrongScreener()">${ico("search", "ico-sm")}<span>扫描弱转强</span></button>
             </div>
-            <div>
-              <div class="form-lbl"><span>代码 / 名称 / 行业</span></div>
-              <input id="w2sKeyword" class="input" value="${esc(wp.q)}" placeholder="输入关键词后回车..." onkeydown="if(event.key==='Enter')loadWeakToStrongScreener()" />
-            </div>
-            <label style="display:flex;align-items:center;gap:6px;font-size:12px;height:30px;cursor:pointer;">
-              <input id="w2sOnlyWatch" type="checkbox" ${wp.only_watchlist ? "checked" : ""} onchange="loadWeakToStrongScreener()" />
-              <span>仅扫自选股</span>
-            </label>
-            <button id="btnW2SRun" class="btn btn-primary" onclick="loadWeakToStrongScreener()">${ico("search", "ico-sm")}<span>扫描弱转强</span></button>
+            <div id="w2sMeta" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:11.5px;color:var(--text-dim);padding:10px 0;"></div>
+            <div id="w2sBody"></div>
           </div>
-          <div id="w2sMeta" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:11.5px;color:var(--text-dim);padding:10px 0;"></div>
-          <div id="w2sBody"></div>
+
+          <!-- 3. Weak-to-Strong Daily Snapshot & Next-Day Review Closed Loop -->
+          <div style="padding:12px 14px;border-radius:12px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div>
+                <div style="font-size:13.5px;font-weight:700;color:var(--text-main);">弱转强每日快照 · 次日战绩复盘</div>
+                <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">首次扫描自动冻结当日真实快照价（不拿收盘价事后覆盖），自动追踪次日/最新涨跌幅与策略胜率</div>
+              </div>
+              <div style="display:inline-flex;align-items:center;gap:6px;">
+                <button class="q-pill" onclick="stepW2SReviewDate(-1)" title="前一个快照日">&lt;</button>
+                <select id="w2sReviewDateSel" class="input num" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="loadW2SReview()"></select>
+                <button class="q-pill" onclick="stepW2SReviewDate(1)" title="后一个快照日">&gt;</button>
+                <button class="q-pill" onclick="loadW2SReview()">刷新复盘</button>
+              </div>
+            </div>
+            <div id="w2sReviewSummary" class="num" style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;padding:6px 0 10px;color:var(--text-dim);"></div>
+            <div id="w2sReviewBody"></div>
+          </div>
         </div>
       `;
+      renderSectorHeatMatrix();
       renderWeakToStrongRows();
+      renderW2SReview();
+    }
+
+    function heatTileColor(score) {
+      const s = Math.max(0, Math.min(100, Number(score) || 0));
+      // Diverging Cold(blue) -> Neutral(cream/sage) -> Hot(amber/crimson)
+      const stops = [
+        [0, [29, 78, 137]],
+        [25, [92, 148, 179]],
+        [50, [224, 224, 198]],
+        [75, [238, 155, 75]],
+        [100, [200, 62, 55]],
+      ];
+      for (let i = 0; i < stops.length - 1; i++) {
+        const [p0, c0] = stops[i];
+        const [p1, c1] = stops[i + 1];
+        if (s >= p0 && s <= p1) {
+          const t = (s - p0) / (p1 - p0);
+          const r = Math.round(c0[0] + (c1[0] - c0[0]) * t);
+          const g = Math.round(c0[1] + (c1[1] - c0[1]) * t);
+          const b = Math.round(c0[2] + (c1[2] - c0[2]) * t);
+          return `rgb(${r},${g},${b})`;
+        }
+      }
+      return "rgb(200,62,55)";
+    }
+
+    async function loadSectorHeat(forceRefresh = false) {
+      if (state.sectorHeatLoading) return;
+      const sort_by = document.getElementById("shSortBy")?.value || state.sectorHeatParams.sort_by || "rebound";
+      const date = document.getElementById("shDateSelect")?.value || state.sectorHeatParams.date || "";
+      const q = (document.getElementById("shKeyword")?.value ?? state.sectorHeatParams.q ?? "").trim();
+      state.sectorHeatParams = { date, sort_by, q };
+      state.sectorHeatLoading = true;
+      const bodyEl = document.getElementById("shMatrixBody");
+      if (bodyEl && !state.sectorHeatData) {
+        bodyEl.innerHTML = '<div class="muted" style="padding:18px;text-align:center;">正在抓取 18 个申万核心行业近 20 日行情并计算冷热轮动矩阵...</div>';
+      }
+      try {
+        const qs = new URLSearchParams({ days: "20", sort_by, q });
+        if (date) qs.set("date", date);
+        if (forceRefresh) qs.set("refresh", "true");
+        const res = await api(`/api/screener/sector-heat?${qs.toString()}`);
+        state.sectorHeatData = res;
+        state.sectorHeatParams.date = res.as_of_date || date;
+        renderSectorHeatMatrix();
+      } catch (e) {
+        if (bodyEl) bodyEl.innerHTML = `<div class="up" style="padding:14px;">行业热度矩阵加载失败: ${esc(e.message)}</div>`;
+      } finally {
+        state.sectorHeatLoading = false;
+      }
+    }
+
+    function onSectorHeatFilter() {
+      state.sectorHeatParams.q = (document.getElementById("shKeyword")?.value || "").trim();
+      renderSectorHeatMatrix();
+    }
+
+    function stepSectorHeatDate(delta) {
+      const dates = state.sectorHeatData?.available_dates || [];
+      if (!dates.length) return;
+      const cur = state.sectorHeatParams.date || dates[dates.length - 1];
+      const idx = dates.indexOf(cur);
+      if (idx < 0) return;
+      const nextIdx = Math.max(0, Math.min(dates.length - 1, idx + delta));
+      if (nextIdx === idx) return;
+      state.sectorHeatParams.date = dates[nextIdx];
+      const sel = document.getElementById("shDateSelect");
+      if (sel) sel.value = dates[nextIdx];
+      loadSectorHeat();
+    }
+
+    function updateHeatStatus(dateStr, sector, score, chgPct, tag) {
+      const el = document.getElementById("shStatusBar");
+      if (!el) return;
+      const sign = Number(chgPct) >= 0 ? "+" : "";
+      const cls = Number(chgPct) >= 0 ? "up" : "down";
+      el.innerHTML = `<strong>${esc(dateStr)}</strong> · <strong style="color:var(--accent);">${esc(sector)}</strong> · 热度 <strong style="color:#f8fafc;">${Number(score).toFixed(1)}</strong> / 100 · 当日涨跌 <strong class="${cls}">${sign}${Number(chgPct).toFixed(2)}%</strong> · 状态：${esc(tag)}`;
+    }
+
+    function linkSectorToW2S(sectorName, etfCode) {
+      const kwEl = document.getElementById("w2sKeyword");
+      if (kwEl) kwEl.value = sectorName;
+      state.w2sParams.q = sectorName;
+      state.w2sParams.min_score = 45;
+      const minEl = document.getElementById("w2sMinScore");
+      if (minEl) minEl.value = "45";
+      loadWeakToStrongScreener();
+      showToast(`已联动筛选「${sectorName}」弱转强标的（对应ETF ${etfCode}）`, "ok");
+    }
+
+    function renderSectorHeatMatrix() {
+      const data = state.sectorHeatData;
+      const bodyEl = document.getElementById("shMatrixBody");
+      const rangeEl = document.getElementById("shRangeText");
+      const badgeEl = document.getElementById("shReboundBadge");
+      const dateSel = document.getElementById("shDateSelect");
+      if (!bodyEl) return;
+      if (!data || !data.dates || !data.dates.length) {
+        bodyEl.innerHTML = '<div class="muted" style="padding:18px;text-align:center;">正在准备 20 日行业热度矩阵...</div>';
+        return;
+      }
+      if (dateSel && data.available_dates?.length) {
+        dateSel.innerHTML = data.available_dates
+          .slice()
+          .reverse()
+          .map((d) => `<option value="${esc(d)}" ${d === data.as_of_date ? "selected" : ""}>${esc(d)}</option>`)
+          .join("");
+      }
+      if (rangeEl) {
+        rangeEl.textContent = `${data.dates[0]} 至 ${data.dates[data.dates.length - 1]} · ${data.dates.length} 个交易日 · 截至 ${data.as_of_date}`;
+      }
+      if (badgeEl) {
+        badgeEl.textContent = `冰点转强 ${data.rebound_count || 0} 个`;
+      }
+
+      const kw = (state.sectorHeatParams.q || "").toLowerCase();
+      const rows = (data.sectors || []).filter(
+        (r) => !kw || r.sector.toLowerCase().includes(kw) || (r.keywords || "").toLowerCase().includes(kw)
+      );
+      if (!rows.length) {
+        bodyEl.innerHTML = '<div class="muted" style="padding:16px;text-align:center;">未匹配到对应板块</div>';
+        return;
+      }
+
+      const dates = data.dates;
+      const midDate = dates[Math.floor(dates.length / 2)]?.slice(5) || "";
+      const tagBadge = (tag) => {
+        if (tag === "冰点转强") return '<span style="padding:1px 6px;border-radius:999px;font-size:10.5px;background:rgba(239,68,68,0.18);color:#fca5a5;border:1px solid rgba(239,68,68,0.4);">冰点转强</span>';
+        if (tag === "主线强势") return '<span style="padding:1px 6px;border-radius:999px;font-size:10.5px;background:rgba(245,158,11,0.18);color:#fcd34d;border:1px solid rgba(245,158,11,0.35);">主线强势</span>';
+        if (tag === "冰点蓄势") return '<span style="padding:1px 6px;border-radius:999px;font-size:10.5px;background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);">冰点蓄势</span>';
+        if (tag === "高位退潮") return '<span style="padding:1px 6px;border-radius:999px;font-size:10.5px;background:rgba(34,197,94,0.14);color:#86efac;border:1px solid rgba(34,197,94,0.3);">高位退潮</span>';
+        return '<span class="muted" style="font-size:10.5px;">温和轮动</span>';
+      };
+
+      bodyEl.innerHTML = `
+        <div style="min-width:680px;">
+          <div style="display:grid;grid-template-columns:86px 1fr 68px 54px 72px;gap:8px;align-items:center;font-size:11px;color:var(--text-dim);padding:0 4px 6px;">
+            <span>板块</span>
+            <div style="display:flex;justify-content:space-between;" class="num">
+              <span>${esc(dates[0].slice(5))}</span>
+              <span>${esc(midDate)}</span>
+              <span>${esc(dates[dates.length - 1].slice(5))}</span>
+            </div>
+            <span style="text-align:right;">5日变化</span>
+            <span style="text-align:right;">收盘</span>
+            <span style="text-align:right;">轮动状态</span>
+          </div>
+          ${rows.map((r) => {
+            const dCls = r.delta_5d > 0 ? "up" : (r.delta_5d < 0 ? "down" : "muted");
+            const dStr = `${r.delta_5d > 0 ? "+" : ""}${Number(r.delta_5d).toFixed(1)}`;
+            const tiles = r.scores.map((sc, idx) => {
+              const dStrCell = dates[idx] || "";
+              const chgCell = r.changes?.[idx] ?? 0;
+              return `<span onmouseenter="updateHeatStatus('${esc(dStrCell)}','${esc(r.sector)}',${Number(sc)},${Number(chgCell)},'${esc(r.rebound_tag)}')" style="display:block;height:18px;border-radius:3px;background:${heatTileColor(sc)};transition:transform .1s;" title="${esc(dStrCell)} ${esc(r.sector)}: ${Number(sc).toFixed(1)}"></span>`;
+            }).join("");
+            return `
+              <div style="display:grid;grid-template-columns:86px 1fr 68px 54px 72px;gap:8px;align-items:center;padding:3px 4px;border-radius:6px;cursor:pointer;" onmouseover="this.style.background='rgba(148,163,184,0.08)'" onmouseout="this.style.background='transparent'" onclick="linkSectorToW2S('${esc(r.sector)}','${esc(r.etf_code)}')">
+                <span style="font-size:12px;font-weight:600;color:var(--text-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(r.sector)} (${esc(r.etf_name)} ${esc(r.etf_code)})">${esc(r.sector)}</span>
+                <div style="display:grid;grid-template-columns:repeat(${dates.length},1fr);gap:2px;">${tiles}</div>
+                <span class="num ${dCls}" style="text-align:right;font-size:11.5px;">${dStr}</span>
+                <span class="num" style="text-align:right;font-weight:700;font-size:12px;color:var(--text-main);">${Number(r.close_heat).toFixed(1)}</span>
+                <span style="text-align:right;">${tagBadge(r.rebound_tag)}</span>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function onW2STierChange() {
+      state.w2sParams.tier = document.getElementById("w2sTier")?.value || "top10";
+      renderWeakToStrongRows();
+    }
+
+    async function loadW2SReview() {
+      if (state.w2sReviewLoading) return;
+      const selDate = document.getElementById("w2sReviewDateSel")?.value || state.w2sReviewDate || "";
+      state.w2sReviewLoading = true;
+      try {
+        const qs = selDate ? `?date=${encodeURIComponent(selDate)}` : "";
+        const res = await api(`/api/screener/weak-to-strong/review${qs}`);
+        state.w2sReviewData = res;
+        state.w2sReviewDate = res.trade_date || selDate;
+        renderW2SReview();
+      } catch (e) {
+        const bodyEl = document.getElementById("w2sReviewBody");
+        if (bodyEl) bodyEl.innerHTML = `<div class="up" style="font-size:12px;">复盘数据加载失败: ${esc(e.message)}</div>`;
+      } finally {
+        state.w2sReviewLoading = false;
+      }
+    }
+
+    function stepW2SReviewDate(delta) {
+      const dates = state.w2sReviewData?.available_dates || [];
+      if (!dates.length) return;
+      // dates is descending (newest first)
+      const cur = state.w2sReviewDate || dates[0];
+      const idx = dates.indexOf(cur);
+      if (idx < 0) return;
+      const nextIdx = Math.max(0, Math.min(dates.length - 1, idx - delta));
+      if (nextIdx === idx) return;
+      state.w2sReviewDate = dates[nextIdx];
+      const sel = document.getElementById("w2sReviewDateSel");
+      if (sel) sel.value = dates[nextIdx];
+      loadW2SReview();
+    }
+
+    function renderW2SReview() {
+      const data = state.w2sReviewData;
+      const sumEl = document.getElementById("w2sReviewSummary");
+      const bodyEl = document.getElementById("w2sReviewBody");
+      const selEl = document.getElementById("w2sReviewDateSel");
+      if (!bodyEl || !sumEl) return;
+      if (!data || !data.items || !data.items.length) {
+        sumEl.textContent = "暂无已冻结的弱转强历史快照，完成首次全池扫描后将自动冻结今日快照用于次日复盘。";
+        bodyEl.innerHTML = "";
+        return;
+      }
+      if (selEl && data.available_dates?.length) {
+        selEl.innerHTML = data.available_dates
+          .map((d) => `<option value="${esc(d)}" ${d === data.trade_date ? "selected" : ""}>${esc(d)}</option>`)
+          .join("");
+      }
+      const avgCls = data.avg_return_pct >= 0 ? "up" : "down";
+      const avgSign = data.avg_return_pct >= 0 ? "+" : "";
+      const bestText = data.best_item
+        ? `${esc(data.best_item.short_name)} (${data.best_item.return_since_snapshot_pct >= 0 ? "+" : ""}${Number(data.best_item.return_since_snapshot_pct).toFixed(2)}%)`
+        : "--";
+      sumEl.innerHTML = `
+        <span>冻结批次：<strong style="color:var(--text-main);">${esc(data.trade_date)}</strong> (${esc((data.snapshot_time || "").slice(11))} 快照)</span>
+        <span>入选标的：<strong style="color:var(--text-main);">${data.total_count}</strong> 只</span>
+        <span>胜率：<strong class="${data.win_rate_pct >= 50 ? "up" : "down"}">${Number(data.win_rate_pct).toFixed(1)}%</strong></span>
+        <span>平均收益：<strong class="${avgCls}">${avgSign}${Number(data.avg_return_pct).toFixed(2)}%</strong></span>
+        <span>领涨标的：<strong class="up">${bestText}</strong></span>
+      `;
+      bodyEl.innerHTML = `
+        <table class="num">
+          <thead>
+            <tr>
+              <th>代码 / 标的</th>
+              <th>弱转强模式</th>
+              <th>快照评分</th>
+              <th>冻结快照价</th>
+              <th>最新价</th>
+              <th>快照以来涨跌</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.items.map((it) => {
+              const rCls = dirCls(it.return_since_snapshot_pct);
+              const rStr = `${it.return_since_snapshot_pct >= 0 ? "+" : ""}${Number(it.return_since_snapshot_pct).toFixed(2)}%`;
+              return `
+                <tr style="cursor:pointer;" onclick="selectStock('${esc(it.stock_code)}'); openMarketDetailModal('STOCK', '${esc(it.stock_code)}')">
+                  <td><strong style="color:var(--accent);">${esc(it.short_name)}</strong> <span class="muted" style="font-size:11px;">${esc(it.stock_code)}</span></td>
+                  <td>${esc(it.pattern_label)}</td>
+                  <td><strong>${it.score}</strong> <span class="zt-badge">${esc(it.strength_grade)}</span></td>
+                  <td>${fmt(it.snapshot_price)}</td>
+                  <td>${fmt(it.current_price)}</td>
+                  <td class="${rCls}"><strong>${rStr}</strong></td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
     }
 
     function setW2SPattern(pat) {
@@ -3496,7 +3844,8 @@
       const min_score = parseInt(document.getElementById("w2sMinScore")?.value, 10) || state.w2sParams.min_score || 58;
       const only_watchlist = document.getElementById("w2sOnlyWatch")?.checked ?? state.w2sParams.only_watchlist;
       const q = (document.getElementById("w2sKeyword")?.value ?? state.w2sParams.q ?? "").trim();
-      state.w2sParams = { pattern, min_score, only_watchlist, q };
+      const tier = document.getElementById("w2sTier")?.value || state.w2sParams.tier || "top10";
+      state.w2sParams = { pattern, min_score, only_watchlist, q, tier };
       state.w2sRunning = true;
       const metaEl = document.getElementById("w2sMeta");
       const btn = document.getElementById("btnW2SRun");
@@ -3513,6 +3862,7 @@
         const res = await api(`/api/screener/weak-to-strong?${qs.toString()}`);
         state.w2sResult = res;
         renderWeakToStrongRows();
+        if (pattern === "ALL" && !only_watchlist && !q) loadW2SReview();
       } catch (e) {
         if (metaEl) metaEl.innerHTML = `<span class="up">扫描失败: ${esc(e.message)}</span>`;
         showToast("弱转强扫描失败: " + e.message, "err");
@@ -3533,12 +3883,15 @@
         return;
       }
       const pc = res.pattern_counts || {};
+      const tier = state.w2sParams.tier || "top10";
+      const displayItems = tier === "top10" ? (res.items || []).slice(0, 10) : (res.items || []);
+      const tierLabel = tier === "top10" ? `每日优选 Top ${Math.min(10, (res.items || []).length)}` : `全池观察 (${(res.items || []).length})`;
       metaEl.innerHTML = `
-        <span>扫描 <strong class="num">${res.total_scanned}</strong> 只 · 命中 <strong style="color:var(--text-main);" class="num">${res.total_hits}</strong> 只
+        <span>扫描 <strong class="num">${res.total_scanned}</strong> 只 · 命中 <strong style="color:var(--text-main);" class="num">${res.total_hits}</strong> 只 · 当前展示 <strong style="color:#fcd34d;">${tierLabel}</strong>
         （分歧转强 <strong class="num">${pc.DIVERGENCE_REPAIR || 0}</strong> · 趋势止跌 <strong class="num">${pc.TREND_PULLBACK || 0}</strong> · 板块补涨 <strong class="num">${pc.SECTOR_CATCHUP || 0}</strong>）</span>
-        <span>扫描于 ${esc((res.scanned_at || "").slice(11))}</span>
+        <span>真实快照 ${esc((res.scanned_at || "").slice(11))}</span>
       `;
-      if (!res.items || !res.items.length) {
+      if (!displayItems.length) {
         bodyEl.innerHTML = '<div class="muted" style="padding:26px;text-align:center;">当前评分阈值下暂无命中标的，可将「最低强度评分」调至 ≥ 45 分观察潜力标的</div>';
         return;
       }
@@ -3563,7 +3916,7 @@
             </tr>
           </thead>
           <tbody>
-            ${res.items.map((it) => {
+            ${displayItems.map((it) => {
               const inWatch = watchSet.has(it.stock_code) || it.in_watchlist;
               const cls = dirCls(it.change_pct);
               const pctStr = `${it.change_pct >= 0 ? "+" : ""}${Number(it.change_pct).toFixed(2)}%`;

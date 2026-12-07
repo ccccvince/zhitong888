@@ -434,6 +434,25 @@ class Database:
                     last_sent_message TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS w2s_snapshots (
+                    trade_date TEXT NOT NULL,
+                    stock_code TEXT NOT NULL,
+                    short_name TEXT NOT NULL,
+                    board TEXT NOT NULL DEFAULT '',
+                    industry TEXT NOT NULL DEFAULT '',
+                    pattern_type TEXT NOT NULL,
+                    pattern_label TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    strength_grade TEXT NOT NULL DEFAULT 'B',
+                    snapshot_price REAL NOT NULL,
+                    snapshot_change_pct REAL NOT NULL DEFAULT 0.0,
+                    stop_loss REAL,
+                    take_profit REAL,
+                    reasons_json TEXT NOT NULL DEFAULT '[]',
+                    snapshot_time TEXT NOT NULL,
+                    PRIMARY KEY (trade_date, stock_code)
+                );
                 """
             )
             for table in ("orders", "trades", "alert_rules", "alert_events", "auto_strategies"):
@@ -1458,3 +1477,99 @@ class Database:
             }
             for r in rows
         ]
+
+    # ------------------------------------------------------------------
+    # Weak-to-Strong Daily Snapshots (anti-lookahead freeze & review)
+    # ------------------------------------------------------------------
+
+    def save_w2s_snapshot(
+        self, trade_date: str, snapshot_time: str, items: list[dict[str, Any]]
+    ) -> int:
+        if not trade_date or not items:
+            return 0
+        import json as _json
+
+        inserted = 0
+        with self.connect() as conn:
+            for it in items[:15]:
+                code = str(it.get("stock_code") or "").strip()
+                px = float(it.get("last_price") or 0.0)
+                if not code or px <= 0:
+                    continue
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO w2s_snapshots (
+                        trade_date, stock_code, short_name, board, industry,
+                        pattern_type, pattern_label, score, strength_grade,
+                        snapshot_price, snapshot_change_pct, stop_loss, take_profit,
+                        reasons_json, snapshot_time
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        trade_date,
+                        code,
+                        str(it.get("short_name") or code),
+                        str(it.get("board") or ""),
+                        str(it.get("industry") or ""),
+                        str(it.get("pattern_type") or ""),
+                        str(it.get("pattern_label") or ""),
+                        int(it.get("score") or 0),
+                        str(it.get("strength_grade") or "B"),
+                        round(px, 2),
+                        round(float(it.get("change_pct") or 0.0), 2),
+                        it.get("stop_loss"),
+                        it.get("take_profit"),
+                        _json.dumps(it.get("reasons") or [], ensure_ascii=False),
+                        snapshot_time,
+                    ),
+                )
+                if cur.rowcount > 0:
+                    inserted += 1
+        return inserted
+
+    def list_w2s_snapshot_dates(self, limit: int = 20) -> list[str]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT trade_date FROM w2s_snapshots ORDER BY trade_date DESC LIMIT ?",
+                (max(1, min(60, int(limit))),),
+            ).fetchall()
+        return [str(r["trade_date"]) for r in rows]
+
+    def get_w2s_snapshot(self, trade_date: str) -> list[dict[str, Any]]:
+        import json as _json
+
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM w2s_snapshots
+                WHERE trade_date = ?
+                ORDER BY score DESC, snapshot_change_pct DESC
+                """,
+                (trade_date,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                reasons = _json.loads(r["reasons_json"] or "[]")
+            except Exception:
+                reasons = []
+            out.append(
+                {
+                    "trade_date": str(r["trade_date"]),
+                    "stock_code": str(r["stock_code"]),
+                    "short_name": str(r["short_name"]),
+                    "board": str(r["board"] or ""),
+                    "industry": str(r["industry"] or ""),
+                    "pattern_type": str(r["pattern_type"]),
+                    "pattern_label": str(r["pattern_label"]),
+                    "score": int(r["score"]),
+                    "strength_grade": str(r["strength_grade"] or "B"),
+                    "snapshot_price": float(r["snapshot_price"]),
+                    "snapshot_change_pct": float(r["snapshot_change_pct"]),
+                    "stop_loss": r["stop_loss"],
+                    "take_profit": r["take_profit"],
+                    "reasons": reasons if isinstance(reasons, list) else [],
+                    "snapshot_time": str(r["snapshot_time"] or ""),
+                }
+            )
+        return out

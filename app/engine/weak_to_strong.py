@@ -557,7 +557,8 @@ def screen_weak_to_strong_stocks(
     quotes: dict[str, QuoteSnapshot] = {}
     if codes:
         try:
-            quotes = feed.fetch_quotes(codes, MarketMode.REAL)
+            code_pairs = [(c, candidates[c].get("short_name") or c) for c in codes]
+            quotes = feed.fetch_real_quotes(code_pairs)
         except Exception:
             quotes = {}
 
