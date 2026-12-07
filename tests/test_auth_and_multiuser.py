@@ -267,7 +267,7 @@ def test_email_registration_reset_password_and_alert_notifications(tmp_path: Pat
     transport = httpx.MockTransport(resend_handler)
     email_svc = ResendEmailService(
         api_key="re_mock_test_key",
-        default_from="智瞳量化 <noreply@zhitong888.ccwu.cc>",
+        default_from="智瞳量化 <noreply@example.com>",
         http_client_factory=lambda t: httpx.Client(transport=transport, timeout=t),
     )
 

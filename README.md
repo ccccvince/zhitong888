@@ -4,9 +4,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Tests](https://img.shields.io/badge/Tests-27%20Passed-brightgreen.svg)]()
-[![Live Site](https://img.shields.io/badge/在线体验-zhitong888.ccwu.cc-0ea5e9.svg)](https://zhitong888.ccwu.cc/)
+[![Live Site](https://img.shields.io/badge/在线体验-zhitong8888.bond-0ea5e9.svg)](https://zhitong8888.bond/)
 
-> **官方网站 / 在线体验**：[https://zhitong888.ccwu.cc/](https://zhitong888.ccwu.cc/)
+> **官方网站 / 在线体验**：[https://zhitong8888.bond/](https://zhitong8888.bond/)
 >
 > 基于 **FastAPI + WebSocket + SQLite(WAL) + 原生极简 Canvas 金融前端** 构建的轻量级、企业级 A 股智能盯盘、T+1 模拟撮合交易与量化投研副驾驶平台。
 > 支持多用户完全数据隔离、开放注册即开即用、通用 OpenAI 兼容大模型（DeepSeek / 通义千问 / Ollama 等）、5日涨停连板雷达及全套自动化策略与回测。
@@ -136,7 +136,7 @@ docker compose logs -f
 | `PAPER_TRADE_DB` | `data/paper_trade.db` | SQLite 数据库文件持久化路径 |
 | `AUTH_REQUIRED` | `true` | 是否启用多用户登录鉴权（设为 `false` 则为单机免登录模式） |
 | `INVITE_REQUIRED` | `false` | 是否开启邀请码注册（`false` 时任何人均可直接注册，`true` 时需填邀请码） |
-| `SITE_URL` | `https://zhitong888.ccwu.cc/` | 当前站点访问根地址 |
+| `SITE_URL` | `https://zhitong8888.bond/` | 当前站点访问根地址 |
 | `APP_SECRET_KEY`| *(必填随机字符串)* | 用于 Session 签名的防伪密钥 |
 | `ADMIN_USERNAME`| `admin` | 首次启动自动创建的管理员账号用户名 |
 | `ADMIN_PASSWORD`| *(必填强密码)* | 首次启动自动创建的管理员初始密码 |

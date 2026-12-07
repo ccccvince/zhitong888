@@ -219,6 +219,7 @@ StrategyTypeLiteral = Literal[
     "TAKE_PROFIT_STOP_LOSS",
     "MA_CROSS",
     "MACD_CROSS",
+    "WEAK_TO_STRONG",
 ]
 
 
@@ -250,7 +251,7 @@ class AutoStrategyRuleRecord(BaseModel):
 
 class BacktestRequest(BaseModel):
     stock_code: str = Field(..., min_length=6, max_length=6)
-    strategy_type: Literal["MA_CROSS", "MACD_CROSS", "GRID"] = "MA_CROSS"
+    strategy_type: Literal["MA_CROSS", "MACD_CROSS", "GRID", "WEAK_TO_STRONG"] = "MA_CROSS"
     days: int = Field(default=90, ge=30, le=250)
     initial_cash: float = Field(default=1_000_000.0, ge=10_000.0, le=100_000_000.0)
     position_pct: float = Field(default=95.0, ge=10.0, le=100.0)
@@ -327,6 +328,39 @@ class LimitUpScreenResponse(BaseModel):
     source: str
     scanned_at: str
     items: list[LimitUpStockItem]
+
+
+class WeakToStrongItem(BaseModel):
+    stock_code: str
+    short_name: str
+    board: str
+    industry: str = ""
+    origin: str = ""
+    last_price: float
+    change_pct: float
+    turnover_ratio: float = 0.0
+    volume_ratio_5d: Optional[float] = None
+    pattern_type: str
+    pattern_label: str
+    score: int
+    strength_grade: str = "B"
+    sub_scores: dict[str, int] = Field(default_factory=dict)
+    reasons: list[str] = Field(default_factory=list)
+    risk_notes: list[str] = Field(default_factory=list)
+    trigger_price: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+    in_watchlist: bool = False
+
+
+class WeakToStrongScreenResponse(BaseModel):
+    pattern: str
+    min_score: int
+    total_scanned: int
+    total_hits: int
+    pattern_counts: dict[str, int] = Field(default_factory=dict)
+    scanned_at: str
+    items: list[WeakToStrongItem]
 
 
 AIProtocolLiteral = Literal["openai_chat", "openai_responses", "anthropic_messages"]

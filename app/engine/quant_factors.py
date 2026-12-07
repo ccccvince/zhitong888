@@ -4,6 +4,7 @@ import math
 from typing import Any, Optional
 
 from app.engine.market_feed import compute_macd_series, compute_sma_series
+from app.engine.weak_to_strong import evaluate_weak_to_strong
 
 
 def _round_opt(value: Optional[float], decimals: int = 2) -> Optional[float]:
@@ -324,6 +325,7 @@ def compute_quant_factors(
 
     macd_dif, macd_dea, macd_hist = compute_macd_series(closes, 12, 26, 9)[-1]
     rsi_14 = _compute_rsi_series(closes, 14)
+    w2s = evaluate_weak_to_strong(code, ordered)
 
     # Composite trend score (0-100)
     score = 50
@@ -420,6 +422,7 @@ def compute_quant_factors(
         "macd_dif": round(macd_dif, 3),
         "macd_dea": round(macd_dea, 3),
         "macd_hist": round(macd_hist, 3),
+        "weak_to_strong": w2s,
     }
 
 

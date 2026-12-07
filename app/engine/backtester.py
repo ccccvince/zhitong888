@@ -4,6 +4,7 @@ from typing import Optional
 
 from app.engine.market_feed import compute_macd_series, compute_sma_series
 from app.engine.paper_broker import calc_fees
+from app.engine.weak_to_strong import evaluate_weak_to_strong
 from app.models import (
     BacktestEquityPoint,
     BacktestResult,
@@ -26,6 +27,8 @@ def run_backtest(req: BacktestRequest, bars: list[dict], short_name: str = "") -
     closes = [float(b["close"]) for b in ordered]
     fast_ma = compute_sma_series(closes, req.fast_period, decimals=4)
     slow_ma = compute_sma_series(closes, req.slow_period, decimals=4)
+    ma5_series = compute_sma_series(closes, 5, decimals=4)
+    ma10_series = compute_sma_series(closes, 10, decimals=4)
     macd_series = compute_macd_series(closes, 12, 26, 9)
 
     start_idx = max(0, len(ordered) - req.days)
@@ -111,6 +114,20 @@ def run_backtest(req: BacktestRequest, bars: list[dict], short_name: str = "") -
                 elif close >= grid_upper and sellable_qty > 0:
                     action = "SELL"
                     reason = f"触及网格上限 {grid_upper:.2f} 高抛"
+            elif req.strategy_type == "WEAK_TO_STRONG" and idx >= 8:
+                if shares == 0:
+                    w2s = evaluate_weak_to_strong(req.stock_code, ordered[: idx + 1])
+                    if w2s["matched"]:
+                        action = "BUY"
+                        reason = f"弱转强·{w2s['pattern_label']} (评分{w2s['score']})"
+                elif sellable_qty > 0:
+                    m5 = ma5_series[idx]
+                    m10 = ma10_series[idx]
+                    prev_c = closes[idx - 1] if idx >= 1 else close
+                    day_chg = ((close - prev_c) / prev_c * 100.0) if prev_c > 0 else 0.0
+                    if (m5 is not None and close < m5 and day_chg <= -2.0) or (m10 is not None and close < m10):
+                        action = "SELL"
+                        reason = "弱转强走弱离场 (跌破短均线支撑)"
 
         # 3. Execute A-share compliant trade
         if action == "BUY" and close > 0:
@@ -204,6 +221,8 @@ def run_backtest(req: BacktestRequest, bars: list[dict], short_name: str = "") -
         params_summary = f"双均线 MA{req.fast_period}/MA{req.slow_period} · 仓位{req.position_pct:.0f}%"
     elif req.strategy_type == "MACD_CROSS":
         params_summary = f"MACD(12,26,9) · 仓位{req.position_pct:.0f}%"
+    elif req.strategy_type == "WEAK_TO_STRONG":
+        params_summary = f"弱转强(分歧修复/趋势止跌/补涨转强) · 仓位{req.position_pct:.0f}%"
     else:
         params_summary = f"网格 [{grid_lower:.2f}, {grid_upper:.2f}] · 仓位{req.position_pct:.0f}%"
 

@@ -77,7 +77,7 @@ class Settings:
         default_factory=lambda: os.environ.get("RESEND_FROM", "智瞳量化 <onboarding@resend.dev>").strip()
     )
     site_url: str = field(
-        default_factory=lambda: os.environ.get("SITE_URL", "https://zhitong888.ccwu.cc").strip()
+        default_factory=lambda: os.environ.get("SITE_URL", "https://zhitong8888.bond").strip()
     )
 
     # Optional server-side platform AI trial key (never exposed to clients)

@@ -6,6 +6,7 @@ from typing import Optional
 
 from app.engine.market_feed import compute_macd_series, compute_sma_series
 from app.engine.paper_broker import PaperBroker
+from app.engine.weak_to_strong import evaluate_weak_to_strong
 from app.models import (
     AutoStrategyRuleRecord,
     AutoStrategyRuleRequest,
@@ -284,6 +285,48 @@ class StrategyRunner:
                                         strategy_name=f"{label}({r['strategy_id'][:4]})",
                                     )
                                     next_signal_tag = tag
+            elif stype == "WEAK_TO_STRONG":
+                # Optional take-profit / stop-loss exit when holding sellable position
+                if avail_qty > 0 and (code, OrderSide.SELL.value) not in open_pairs:
+                    sell_qty = min(qty, avail_qty)
+                    if sell_qty % 100 != 0 and sell_qty != avail_qty:
+                        sell_qty = (sell_qty // 100) * 100
+                    if sell_qty > 0:
+                        sell_px = q.bids[0].price if (q.bids and q.bids[0].price > 0) else q.price
+                        if upper_p > 0 and q.price >= upper_p:
+                            req = OrderRequest(
+                                stock_code=code,
+                                side=OrderSide.SELL,
+                                price=sell_px,
+                                quantity=sell_qty,
+                                strategy_name=f"弱转强止盈({r['strategy_id'][:4]})",
+                            )
+                            next_signal_tag = f"{ref_trade_date}:W2S:SELL"
+                        elif lower_p > 0 and q.price <= lower_p:
+                            req = OrderRequest(
+                                stock_code=code,
+                                side=OrderSide.SELL,
+                                price=sell_px,
+                                quantity=sell_qty,
+                                strategy_name=f"弱转强止损({r['strategy_id'][:4]})",
+                            )
+                            next_signal_tag = f"{ref_trade_date}:W2S:SELL"
+                if req is None and (code, OrderSide.BUY.value) not in open_pairs:
+                    bars = (daily_bars_map or {}).get(code)
+                    if bars and len(bars) >= 6:
+                        w2s = evaluate_weak_to_strong(code, bars, quote=q, ref_trade_date=ref_trade_date)
+                        if w2s["matched"] and (lower_p <= 0 or q.price > lower_p):
+                            tag = f"{ref_trade_date}:W2S:{w2s['pattern_type']}"
+                            if tag != last_signal_tag:
+                                buy_px = q.asks[0].price if (q.asks and q.asks[0].price > 0) else q.price
+                                req = OrderRequest(
+                                    stock_code=code,
+                                    side=OrderSide.BUY,
+                                    price=buy_px,
+                                    quantity=qty,
+                                    strategy_name=f"弱转强·{w2s['pattern_label']}({r['strategy_id'][:4]})",
+                                )
+                                next_signal_tag = tag
 
             if req is None:
                 continue

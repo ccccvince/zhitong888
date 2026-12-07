@@ -31,6 +31,7 @@ from app.engine.money_flow import CapitalFlowService
 from app.engine.news_intel import NewsIntelService
 from app.engine.paper_broker import PaperBroker
 from app.engine.strategy_runner import StrategyRunner
+from app.engine.weak_to_strong import screen_weak_to_strong_stocks
 from app.models import (
     AIAskRequest,
     AIAskResponse,
@@ -67,6 +68,7 @@ from app.models import (
     TogglePayload,
     WatchlistAddRequest,
     WatchlistUpdateRequest,
+    WeakToStrongScreenResponse,
 )
 from app.security import (
     LoginRateLimiter,
@@ -223,7 +225,7 @@ class TradingAppContext:
                 ).fetchall()
         needed: dict[str, int] = {}
         for r in rules:
-            if r["strategy_type"] in ("MA_CROSS", "MACD_CROSS"):
+            if r["strategy_type"] in ("MA_CROSS", "MACD_CROSS", "WEAK_TO_STRONG"):
                 span = max(60, int(r["slow_period"] or 20) + 35)
                 code = str(r["stock_code"])
                 if code not in needed or span > needed[code]:
@@ -1232,6 +1234,27 @@ def create_app(
             only_watchlist,
             q,
             watch_items,
+        )
+
+    @app.get("/api/screener/weak-to-strong", response_model=WeakToStrongScreenResponse)
+    async def screen_weak_to_strong(
+        pattern: str = Query(default="ALL"),
+        min_score: int = Query(default=58, ge=30, le=95),
+        only_watchlist: bool = Query(default=False),
+        q: str = Query(default=""),
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        uid = str(user["user_id"])
+        watch_items = ctx.get_watchlist_items(user_id=uid)
+        return await asyncio.to_thread(
+            screen_weak_to_strong_stocks,
+            ctx.feed,
+            watch_items=watch_items,
+            pattern=pattern,
+            min_score=min_score,
+            only_watchlist=only_watchlist,
+            keyword=q,
+            flow_service=ctx.money_flow,
         )
 
     @app.post("/api/watchlist")

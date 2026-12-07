@@ -1028,7 +1028,7 @@
     <nav class="main-nav" aria-label="功能分区">
       <button id="navBtnTrade" class="main-nav-btn active" onclick="switchView('trade')"><span data-ico="chart" data-cls="ico-sm"></span><span>盯盘看盘</span></button>
       <button id="navBtnPaper" class="main-nav-btn" onclick="switchView('paper')"><span data-ico="wallet" data-cls="ico-sm"></span><span>模拟资金·买入</span></button>
-      <button id="navBtnScreener" class="main-nav-btn" onclick="switchView('screener')"><span data-ico="flame" data-cls="ico-sm ico-hot"></span><span>5日涨停</span><span id="navScreenerCnt" class="nav-cnt num" style="display:none;">0</span></button>
+      <button id="navBtnScreener" class="main-nav-btn" onclick="switchView('screener')"><span data-ico="flame" data-cls="ico-sm ico-hot"></span><span>选股·弱转强</span><span id="navScreenerCnt" class="nav-cnt num" style="display:none;">0</span></button>
       <button id="navBtnFlow" class="main-nav-btn" onclick="switchView('flow')"><span data-ico="activity" data-cls="ico-sm"></span><span>资金流向</span></button>
       <button id="navBtnStrategy" class="main-nav-btn" onclick="switchView('strategy')"><span data-ico="zap" data-cls="ico-sm"></span><span>策略·回测</span><span id="navStratCnt" class="nav-cnt num">0</span></button>
       <button id="navBtnSim" class="main-nav-btn" onclick="switchView('sim')"><span data-ico="play" data-cls="ico-sm"></span><span>仿真沙盘</span></button>
@@ -1338,14 +1338,16 @@
       </div>
     </section>
 
-    <!-- VIEW 2: Full-Width 5-Day Limit-Up Screener -->
+    <!-- VIEW 2: Full-Width Screener (Limit-Up & Weak-to-Strong) -->
     <section id="viewScreener" class="view-section">
       <div class="view-hd">
         <div>
-          <h2><span data-ico="flame" data-cls="ico-hot"></span><span>近 N 日涨停选股雷达</span></h2>
-          <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">全宽展示近 3~10 日涨停板与连板梯队，支持行业检索、自选对比及一键 AI 主线归纳</div>
+          <h2><span data-ico="flame" data-cls="ico-hot"></span><span>A股选股雷达 · 涨停梯队 &amp; 弱转强策略</span></h2>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">支持近 N 日涨停板筛选，以及三大「弱转强」模型（分歧转强 / 趋势止跌转强 / 板块补涨转强）一键扫描与部署</div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button id="scrTabLimitUp" class="btn btn-primary" onclick="switchScreenerTab('limit_up')">5日涨停池</button>
+          <button id="scrTabW2S" class="btn" onclick="switchScreenerTab('weak_to_strong')">弱转强雷达</button>
           <button class="btn" onclick="switchView('trade')">← 返回盯盘交易</button>
         </div>
       </div>
@@ -1397,6 +1399,7 @@
               <div class="form-row">
                 <div class="form-lbl"><span>策略类型</span></div>
                 <select id="stratType" class="input" onchange="updateStrategyHints()">
+                  <option value="WEAK_TO_STRONG">弱转强自动策略 (分歧/回调/补涨转强)</option>
                   <option value="GRID_MEAN_REVERT">网格低吸高抛 (连续触发)</option>
                   <option value="BREAKOUT_BUY">放量/价格突破追涨 (单次触发)</option>
                   <option value="TAKE_PROFIT_STOP_LOSS">持仓止盈止损监控 (单次触发)</option>
@@ -1963,6 +1966,7 @@
       },
       backtestResult: null,
       backtestRunning: false,
+      screenerTab: "limit_up",
       screenerParams: {
         days: 5,
         board: "ALL",
@@ -1972,6 +1976,14 @@
       },
       screenerResult: null,
       screenerRunning: false,
+      w2sParams: {
+        pattern: "ALL",
+        min_score: 58,
+        only_watchlist: false,
+        q: "",
+      },
+      w2sResult: null,
+      w2sRunning: false,
       marketFlowParams: { direction: "in", sort_by: "netamount", limit: 25 },
       marketFlowData: null,
       marketFlowLoading: false,
@@ -3061,6 +3073,7 @@
               <select id="btStratType" class="input" onchange="updateBtFields()">
                 <option value="MA_CROSS" ${bp.strategy_type === "MA_CROSS" ? "selected" : ""}>双均线交叉 (MA)</option>
                 <option value="MACD_CROSS" ${bp.strategy_type === "MACD_CROSS" ? "selected" : ""}>MACD 金叉/死叉</option>
+                <option value="WEAK_TO_STRONG" ${bp.strategy_type === "WEAK_TO_STRONG" ? "selected" : ""}>弱转强策略 (分歧/回调/补涨)</option>
                 <option value="GRID" ${bp.strategy_type === "GRID" ? "selected" : ""}>区间网格均值回归</option>
               </select>
             </div>
@@ -3347,7 +3360,27 @@
       } catch (e) { showToast(e.message, "err"); }
     }
 
+    function switchScreenerTab(tab) {
+      state.screenerTab = tab === "weak_to_strong" ? "weak_to_strong" : "limit_up";
+      document.getElementById("scrTabLimitUp")?.classList.toggle("btn-primary", state.screenerTab === "limit_up");
+      document.getElementById("scrTabW2S")?.classList.toggle("btn-primary", state.screenerTab === "weak_to_strong");
+      const wrap = document.getElementById("scrPanelMount");
+      if (!wrap) return;
+      renderScreenerPanel(wrap);
+      if (state.screenerTab === "weak_to_strong") {
+        if (!state.w2sResult && !state.w2sRunning) loadWeakToStrongScreener();
+      } else {
+        if (!state.screenerResult && !state.screenerRunning) loadLimitUpScreener();
+      }
+    }
+
     function renderScreenerPanel(wrap) {
+      document.getElementById("scrTabLimitUp")?.classList.toggle("btn-primary", state.screenerTab === "limit_up");
+      document.getElementById("scrTabW2S")?.classList.toggle("btn-primary", state.screenerTab === "weak_to_strong");
+      if (state.screenerTab === "weak_to_strong") {
+        renderWeakToStrongPanel(wrap);
+        return;
+      }
       const sp = state.screenerParams;
       wrap.innerHTML = `
         <div class="scr-panel">
@@ -3394,6 +3427,205 @@
         </div>
       `;
       renderScreenerRows();
+    }
+
+    function renderWeakToStrongPanel(wrap) {
+      const wp = state.w2sParams;
+      wrap.innerHTML = `
+        <div class="scr-panel">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:12px;">
+            <div style="padding:10px 12px;border-radius:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.22);cursor:pointer;" onclick="setW2SPattern('DIVERGENCE_REPAIR')">
+              <div style="font-weight:700;font-size:12.5px;color:#fca5a5;">① 连板/涨停后分歧转强</div>
+              <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">前日连板晋级失败或炸板回落，次日开盘快速修复并反包封板/走趋势新高</div>
+            </div>
+            <div style="padding:10px 12px;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);cursor:pointer;" onclick="setW2SPattern('TREND_PULLBACK')">
+              <div style="font-weight:700;font-size:12.5px;color:#7dd3fc;">② 趋势回调止跌转强</div>
+              <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">上升趋势中缩量回调或跌破短均线诱空，放量中大阳线一举收复失地</div>
+            </div>
+            <div style="padding:10px 12px;border-radius:10px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.22);cursor:pointer;" onclick="setW2SPattern('SECTOR_CATCHUP')">
+              <div style="font-weight:700;font-size:12.5px;color:#fcd34d;">③ 板块轮动补涨/掉队转强</div>
+              <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">板块核心股走高后，原本偏弱折价的同题材标的突然放量拉升、高低切换</div>
+            </div>
+          </div>
+          <div class="scr-toolbar">
+            <div>
+              <div class="form-lbl"><span>弱转强模式</span></div>
+              <select id="w2sPattern" class="input" onchange="loadWeakToStrongScreener()">
+                <option value="ALL" ${wp.pattern === "ALL" ? "selected" : ""}>全部弱转强模式</option>
+                <option value="DIVERGENCE_REPAIR" ${wp.pattern === "DIVERGENCE_REPAIR" ? "selected" : ""}>① 分歧转强 (炸板/涨停修复)</option>
+                <option value="TREND_PULLBACK" ${wp.pattern === "TREND_PULLBACK" ? "selected" : ""}>② 趋势回调止跌转强</option>
+                <option value="SECTOR_CATCHUP" ${wp.pattern === "SECTOR_CATCHUP" ? "selected" : ""}>③ 板块轮动补涨转强</option>
+              </select>
+            </div>
+            <div>
+              <div class="form-lbl"><span>最低强度评分</span></div>
+              <select id="w2sMinScore" class="input" onchange="loadWeakToStrongScreener()">
+                <option value="45" ${wp.min_score === 45 ? "selected" : ""}>≥ 45 分 (宽松观察)</option>
+                <option value="58" ${wp.min_score === 58 ? "selected" : ""}>≥ 58 分 (标准弱转强)</option>
+                <option value="70" ${wp.min_score === 70 ? "selected" : ""}>≥ 70 分 (A级强确认)</option>
+                <option value="82" ${wp.min_score === 82 ? "selected" : ""}>≥ 82 分 (S级极强)</option>
+              </select>
+            </div>
+            <div>
+              <div class="form-lbl"><span>代码 / 名称 / 行业</span></div>
+              <input id="w2sKeyword" class="input" value="${esc(wp.q)}" placeholder="输入关键词后回车..." onkeydown="if(event.key==='Enter')loadWeakToStrongScreener()" />
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;height:30px;cursor:pointer;">
+              <input id="w2sOnlyWatch" type="checkbox" ${wp.only_watchlist ? "checked" : ""} onchange="loadWeakToStrongScreener()" />
+              <span>仅扫自选股</span>
+            </label>
+            <button id="btnW2SRun" class="btn btn-primary" onclick="loadWeakToStrongScreener()">${ico("search", "ico-sm")}<span>扫描弱转强</span></button>
+          </div>
+          <div id="w2sMeta" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:11.5px;color:var(--text-dim);padding:10px 0;"></div>
+          <div id="w2sBody"></div>
+        </div>
+      `;
+      renderWeakToStrongRows();
+    }
+
+    function setW2SPattern(pat) {
+      state.w2sParams.pattern = pat;
+      const sel = document.getElementById("w2sPattern");
+      if (sel) sel.value = pat;
+      loadWeakToStrongScreener();
+    }
+
+    async function loadWeakToStrongScreener() {
+      if (state.w2sRunning) return;
+      const pattern = document.getElementById("w2sPattern")?.value || state.w2sParams.pattern || "ALL";
+      const min_score = parseInt(document.getElementById("w2sMinScore")?.value, 10) || state.w2sParams.min_score || 58;
+      const only_watchlist = document.getElementById("w2sOnlyWatch")?.checked ?? state.w2sParams.only_watchlist;
+      const q = (document.getElementById("w2sKeyword")?.value ?? state.w2sParams.q ?? "").trim();
+      state.w2sParams = { pattern, min_score, only_watchlist, q };
+      state.w2sRunning = true;
+      const metaEl = document.getElementById("w2sMeta");
+      const btn = document.getElementById("btnW2SRun");
+      if (btn) btn.disabled = true;
+      if (metaEl) metaEl.innerHTML = '<span style="color:#fbbf24;">正在扫描自选股、近5日涨停池与资金活跃标的，识别三大弱转强形态...</span>';
+
+      try {
+        const qs = new URLSearchParams({
+          pattern,
+          min_score: String(min_score),
+          only_watchlist: only_watchlist ? "true" : "false",
+          q,
+        });
+        const res = await api(`/api/screener/weak-to-strong?${qs.toString()}`);
+        state.w2sResult = res;
+        renderWeakToStrongRows();
+      } catch (e) {
+        if (metaEl) metaEl.innerHTML = `<span class="up">扫描失败: ${esc(e.message)}</span>`;
+        showToast("弱转强扫描失败: " + e.message, "err");
+      } finally {
+        state.w2sRunning = false;
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderWeakToStrongRows() {
+      const metaEl = document.getElementById("w2sMeta");
+      const bodyEl = document.getElementById("w2sBody");
+      if (!metaEl || !bodyEl) return;
+      const res = state.w2sResult;
+      if (!res) {
+        metaEl.textContent = "点击「扫描弱转强」检索全池弱转强信号";
+        bodyEl.innerHTML = '<div class="muted" style="padding:22px;text-align:center;">正在准备弱转强策略雷达...</div>';
+        return;
+      }
+      const pc = res.pattern_counts || {};
+      metaEl.innerHTML = `
+        <span>扫描 <strong class="num">${res.total_scanned}</strong> 只 · 命中 <strong style="color:var(--text-main);" class="num">${res.total_hits}</strong> 只
+        （分歧转强 <strong class="num">${pc.DIVERGENCE_REPAIR || 0}</strong> · 趋势止跌 <strong class="num">${pc.TREND_PULLBACK || 0}</strong> · 板块补涨 <strong class="num">${pc.SECTOR_CATCHUP || 0}</strong>）</span>
+        <span>扫描于 ${esc((res.scanned_at || "").slice(11))}</span>
+      `;
+      if (!res.items || !res.items.length) {
+        bodyEl.innerHTML = '<div class="muted" style="padding:26px;text-align:center;">当前评分阈值下暂无命中标的，可将「最低强度评分」调至 ≥ 45 分观察潜力标的</div>';
+        return;
+      }
+      const watchSet = new Set((state.data?.watchlist || []).map((w) => w.stock_code));
+      const badgeStyle = (t) => {
+        if (t === "DIVERGENCE_REPAIR") return "background:rgba(239,68,68,0.16);color:#fca5a5;border:1px solid rgba(239,68,68,0.35);";
+        if (t === "TREND_PULLBACK") return "background:rgba(56,189,248,0.16);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);";
+        return "background:rgba(245,158,11,0.16);color:#fcd34d;border:1px solid rgba(245,158,11,0.35);";
+      };
+      bodyEl.innerHTML = `
+        <table class="num">
+          <thead>
+            <tr>
+              <th>代码 / 标的</th>
+              <th>弱转强模式</th>
+              <th>评分 / 评级</th>
+              <th>现价 / 涨跌</th>
+              <th>5日量比</th>
+              <th style="text-align:left;">核心转强逻辑</th>
+              <th>狙击止损 / 止盈</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${res.items.map((it) => {
+              const inWatch = watchSet.has(it.stock_code) || it.in_watchlist;
+              const cls = dirCls(it.change_pct);
+              const pctStr = `${it.change_pct >= 0 ? "+" : ""}${Number(it.change_pct).toFixed(2)}%`;
+              const reasonHtml = (it.reasons || []).slice(0, 2).map((r) => `<div>• ${esc(r)}</div>`).join("");
+              const riskHtml = (it.risk_notes || []).slice(0, 1).map((r) => `<div style="color:#fbbf24;font-size:10.5px;">⚠ ${esc(r)}</div>`).join("");
+              return `
+                <tr style="cursor:pointer;" onclick="selectStock('${esc(it.stock_code)}'); openMarketDetailModal('STOCK', '${esc(it.stock_code)}')">
+                  <td>
+                    <strong style="color:var(--accent);">${esc(it.short_name)}</strong>
+                    <div class="muted" style="font-size:10.5px;">${esc(it.stock_code)} · ${esc(it.board)}${it.industry ? " · " + esc(it.industry) : ""}</div>
+                  </td>
+                  <td><span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;${badgeStyle(it.pattern_type)}">${esc(it.pattern_label)}</span></td>
+                  <td><strong>${it.score}</strong> <span class="zt-badge">${esc(it.strength_grade)}</span></td>
+                  <td class="${cls}"><strong>${fmt(it.last_price)}</strong><div style="font-size:11px;">${pctStr}</div></td>
+                  <td>${it.volume_ratio_5d ? Number(it.volume_ratio_5d).toFixed(2) + "x" : "--"}</td>
+                  <td style="text-align:left;max-width:300px;white-space:normal;line-height:1.45;font-size:11.5px;">${reasonHtml}${riskHtml}</td>
+                  <td style="font-size:11px;">
+                    <div class="down">止损 ${it.stop_loss ? fmt(it.stop_loss) : "--"}</div>
+                    <div class="up">目标 ${it.take_profit ? fmt(it.take_profit) : "--"}</div>
+                  </td>
+                  <td onclick="event.stopPropagation()">
+                    <div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap;">
+                      <button class="q-pill" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;" onclick="deployW2SStrategy('${esc(it.stock_code)}', ${Number(it.stop_loss || 0)}, ${Number(it.take_profit || 0)})">+ 弱转强策略</button>
+                      <button class="q-pill" onclick="askAiW2S('${esc(it.stock_code)}')">AI研判</button>
+                      ${inWatch
+                        ? `<button class="q-pill" onclick="viewStockFromScreener('${esc(it.stock_code)}')">看图</button>`
+                        : `<button class="q-pill" onclick="addAndWatchScreenerStock('${esc(it.stock_code)}', '${esc(it.short_name)}')">+ 自选</button>`}
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function deployW2SStrategy(code, stopLoss, takeProfit) {
+      try {
+        const res = await api("/api/strategies", {
+          method: "POST",
+          body: JSON.stringify({
+            stock_code: code,
+            strategy_type: "WEAK_TO_STRONG",
+            lower_price: stopLoss > 0 ? Number(stopLoss) : 0,
+            upper_price: takeProfit > 0 ? Number(takeProfit) : 0,
+            order_qty: 100,
+            enabled: true,
+          }),
+        });
+        applyState(res.state);
+        showToast(`已为 ${code} 添加弱转强自动盯盘策略 (止损 ${stopLoss || "自动"} / 止盈 ${takeProfit || "自动"})`, "ok");
+      } catch (e) {
+        showToast("添加弱转强策略失败: " + e.message, "err");
+      }
+    }
+
+    function askAiW2S(code) {
+      selectStock(code);
+      state.aiPlaybook = "weak_to_strong";
+      renderAiPlaybooks();
+      askAiQuick("DIAGNOSE_STOCK");
     }
 
     async function loadLimitUpScreener() {
@@ -3550,6 +3782,7 @@
     function renderStrategies() {
       const list = state.data.strategies || [];
       const nameMap = {
+        WEAK_TO_STRONG: "弱转强策略",
         GRID_MEAN_REVERT: "网格低吸高抛",
         BREAKOUT_BUY: "突破追涨",
         TAKE_PROFIT_STOP_LOSS: "止盈止损",
@@ -3558,7 +3791,9 @@
       };
       document.getElementById("strategyList").innerHTML = list.map((s) => {
         let paramText = `下限:${s.lower_price || "-"} | 上限:${s.upper_price || "-"} | ${s.order_qty}股`;
-        if (s.strategy_type === "MA_CROSS") {
+        if (s.strategy_type === "WEAK_TO_STRONG") {
+          paramText = `分歧/回调/补涨转强 · 止损:${s.lower_price || "自动"} | 止盈:${s.upper_price || "自动"} | ${s.order_qty}股`;
+        } else if (s.strategy_type === "MA_CROSS") {
           paramText = `MA${s.fast_period || 5} / MA${s.slow_period || 20} | ${s.order_qty}股`;
         } else if (s.strategy_type === "MACD_CROSS") {
           paramText = `MACD(12,26,9) | ${s.order_qty}股`;
@@ -3595,6 +3830,13 @@
       } else if (t === "MACD_CROSS") {
         priceBox.style.display = "none";
         periodBox.style.display = "none";
+        macdHint.textContent = "DIF 上穿 DEA 金叉触发买入，下穿 DEA 死叉触发卖出 (同交易日同方向自动去重)。";
+        macdHint.style.display = "block";
+      } else if (t === "WEAK_TO_STRONG") {
+        priceBox.style.display = "grid";
+        periodBox.style.display = "none";
+        l1.textContent = "止损保护价 (可选)"; l2.textContent = "止盈目标价 (可选)";
+        macdHint.textContent = "实时监测：①分歧转强（炸板/涨停后次日修复反包）、②趋势回调止跌转强（缩量诱空后放量阳线）、③板块轮动补涨转强；满足条件自动买入，同日自动去重。";
         macdHint.style.display = "block";
       } else {
         priceBox.style.display = "grid";
