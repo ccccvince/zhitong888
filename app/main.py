@@ -6,9 +6,11 @@ import io
 import os
 import time
 from contextlib import asynccontextmanager, suppress
+from datetime import date as CalendarDate
 from pathlib import Path
 from typing import Any, Optional
 
+import httpx
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +28,7 @@ from app.engine.backtester import run_backtest
 from app.engine.clock import MarketClock
 from app.engine.daily_digest import DailyDigestService
 from app.engine.email_service import ResendEmailService
+from app.engine.hot_seats import SeatDataError, scan_seats
 from app.engine.market_feed import MarketDataManager, POPULAR_STOCKS
 from app.engine.money_flow import CapitalFlowService
 from app.engine.news_intel import NewsIntelService
@@ -1243,6 +1246,25 @@ def create_app(
             q,
             watch_items,
         )
+
+    @app.get("/api/screener/hot-seats")
+    def screen_hot_seats(
+        seat: str = Query(min_length=1, max_length=100),
+        top_n: int = Query(default=50, ge=1, le=100),
+        trade_date: CalendarDate | None = None,
+        user: dict[str, Any] = Depends(require_user),
+    ) -> dict[str, Any]:
+        if not seat.strip():
+            raise HTTPException(422, "请输入营业部全名或榜单简称")
+        if not ctx.feed.network_enabled:
+            raise HTTPException(503, "离线模式无法获取龙虎榜和历史人气榜")
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                return scan_seats(client, seat.strip(), top_n, trade_date)
+        except SeatDataError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/screener/weak-to-strong", response_model=WeakToStrongScreenResponse)
     async def screen_weak_to_strong(
