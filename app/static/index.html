@@ -1136,7 +1136,7 @@
     <nav class="main-nav" aria-label="功能分区">
       <button id="navBtnTrade" class="main-nav-btn active" onclick="switchView('trade')"><span data-ico="chart" data-cls="ico-sm"></span><span>盯盘看盘</span></button>
       <button id="navBtnPaper" class="main-nav-btn" onclick="switchView('paper')"><span data-ico="wallet" data-cls="ico-sm"></span><span>模拟资金·买入</span></button>
-      <button id="navBtnScreener" class="main-nav-btn" onclick="switchView('screener')"><span data-ico="flame" data-cls="ico-sm ico-hot"></span><span>选股·弱转强</span><span id="navScreenerCnt" class="nav-cnt num" style="display:none;">0</span></button>
+      <button id="navBtnScreener" class="main-nav-btn" onclick="switchView('screener')"><span data-ico="flame" data-cls="ico-sm ico-hot"></span><span>选股雷达</span><span id="navScreenerCnt" title="涨停池命中数" class="nav-cnt num" style="display:none;">0</span></button>
       <button id="navBtnFlow" class="main-nav-btn" onclick="switchView('flow')"><span data-ico="activity" data-cls="ico-sm"></span><span>资金流向</span></button>
       <button id="navBtnStrategy" class="main-nav-btn" onclick="switchView('strategy')"><span data-ico="zap" data-cls="ico-sm"></span><span>策略·回测</span><span id="navStratCnt" class="nav-cnt num">0</span></button>
       <button id="navBtnSim" class="main-nav-btn" onclick="switchView('sim')"><span data-ico="play" data-cls="ico-sm"></span><span>仿真沙盘</span></button>
@@ -1450,12 +1450,12 @@
     <section id="viewScreener" class="view-section">
       <div class="view-hd">
         <div>
-          <h2><span data-ico="flame" data-cls="ico-hot"></span><span>A股选股雷达 · 涨停梯队 &amp; 弱转强策略</span></h2>
-          <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">支持近 N 日涨停板筛选，以及三大「弱转强」模型（分歧转强 / 趋势止跌转强 / 板块补涨转强）一键扫描与部署</div>
+          <h2><span data-ico="flame" data-cls="ico-hot"></span><span>A股选股雷达</span></h2>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button id="scrTabLimitUp" class="btn btn-primary" onclick="switchScreenerTab('limit_up')">5日涨停池</button>
           <button id="scrTabW2S" class="btn" onclick="switchScreenerTab('weak_to_strong')">弱转强雷达</button>
+          <button id="scrTabHotSeats" class="btn" onclick="switchScreenerTab('hot_seats')">热股龙虎榜</button>
           <button class="btn" onclick="switchView('trade')">← 返回盯盘交易</button>
         </div>
       </div>
@@ -2147,6 +2147,7 @@
       backtestResult: null,
       backtestRunning: false,
       screenerTab: "limit_up",
+      hotSeats: { seat: "华鑫证券上海徐汇区瑞平路证券营业部", top_n: 50, trade_date: "", result: null, loading: false, error: "" },
       screenerParams: {
         days: 5,
         board: "ALL",
@@ -2525,7 +2526,7 @@
           if (state.ledgerTab === "nav") drawNavCanvas();
         });
       } else if (next === "screener") {
-        if (!state.screenerResult && !state.screenerRunning) {
+        if (state.screenerTab === "limit_up" && !state.screenerResult && !state.screenerRunning) {
           loadLimitUpScreener();
         }
       } else if (next === "flow") {
@@ -3552,9 +3553,7 @@
     }
 
     function switchScreenerTab(tab) {
-      state.screenerTab = tab === "weak_to_strong" ? "weak_to_strong" : "limit_up";
-      document.getElementById("scrTabLimitUp")?.classList.toggle("btn-primary", state.screenerTab === "limit_up");
-      document.getElementById("scrTabW2S")?.classList.toggle("btn-primary", state.screenerTab === "weak_to_strong");
+      state.screenerTab = ["weak_to_strong", "hot_seats"].includes(tab) ? tab : "limit_up";
       const wrap = document.getElementById("scrPanelMount");
       if (!wrap) return;
       renderScreenerPanel(wrap);
@@ -3562,14 +3561,19 @@
         if (!state.sectorHeatData && !state.sectorHeatLoading) loadSectorHeat();
         if (!state.w2sResult && !state.w2sRunning) loadWeakToStrongScreener();
         if (!state.w2sReviewData && !state.w2sReviewLoading) loadW2SReview();
-      } else {
+      } else if (state.screenerTab === "limit_up") {
         if (!state.screenerResult && !state.screenerRunning) loadLimitUpScreener();
       }
     }
 
     function renderScreenerPanel(wrap) {
+      document.getElementById("scrTabHotSeats")?.classList.toggle("btn-primary", state.screenerTab === "hot_seats");
       document.getElementById("scrTabLimitUp")?.classList.toggle("btn-primary", state.screenerTab === "limit_up");
       document.getElementById("scrTabW2S")?.classList.toggle("btn-primary", state.screenerTab === "weak_to_strong");
+      if (state.screenerTab === "hot_seats") {
+        renderHotSeatsPanel(wrap);
+        return;
+      }
       if (state.screenerTab === "weak_to_strong") {
         renderWeakToStrongPanel(wrap);
         return;
@@ -4268,6 +4272,75 @@
           </tbody>
         </table>
       `;
+    }
+
+    function renderHotSeatsPanel(wrap) {
+      const s = state.hotSeats;
+      wrap.innerHTML = `
+        <div class="scr-panel">
+          <form class="scr-toolbar" id="seatForm">
+            <label><span class="form-lbl">跟踪营业部（全名或榜单简称）</span>
+              <input class="input" style="width:24em;max-width:100%" name="seat" maxlength="100" required value="${esc(s.seat)}"></label>
+            <label><span class="form-lbl">人气榜前 N 名</span>
+              <input class="input" type="number" name="top_n" min="1" max="100" required value="${esc(s.top_n)}"></label>
+            <label><span class="form-lbl">披露日（留空取最近一期）</span>
+              <input class="input" type="date" name="trade_date" value="${esc(s.trade_date)}"></label>
+            <button class="btn btn-primary" type="submit" ${s.loading ? "disabled" : ""}>扫描席位</button>
+          </form>
+          <p class="muted">按同日沪深人气排名和龙虎榜席位净买入筛选，供下一交易日观察。营业部汇总了多个账户的成交。</p>
+          <div id="seatOutput" aria-live="polite" style="overflow-x:auto;"></div>
+        </div>`;
+      const form = wrap.querySelector("#seatForm");
+      form.oninput = () => Object.assign(s, Object.fromEntries(new FormData(form)));
+      form.onsubmit = async (event) => {
+        event.preventDefault();
+        if (s.loading) return;
+        const params = new URLSearchParams(new FormData(form));
+        if (!params.get("trade_date")) params.delete("trade_date");
+        s.loading = true;
+        s.result = null;
+        s.error = "";
+        renderHotSeatsPanel(wrap);
+        try {
+          s.result = await api(`/api/screener/hot-seats?${params}`, {timeoutMs: 60000});
+        } catch (err) {
+          s.error = err.message;
+        } finally {
+          s.loading = false;
+          if (state.screenerTab === "hot_seats") renderHotSeatsPanel(wrap);
+        }
+      };
+      const out = wrap.querySelector("#seatOutput");
+      const res = s.result;
+      if (!res) {
+        out.textContent = s.loading ? "正在核对龙虎榜和当日人气排名…" : s.error;
+        return;
+      }
+      const notes = [res.trade_date, res.seat, `人气前 ${res.top_n}`,
+        res.has_disclosures ? `命中 ${res.items.length} 只` : "当日暂无龙虎榜披露"];
+      if (res.missing_rank) notes.push(`${res.missing_rank} 只缺少当日排名`);
+      if (res.conflicting_amounts) notes.push(`${res.conflicting_amounts} 只席位金额有冲突，已跳过`);
+      out.textContent = notes.join(" · ");
+      if (!res.items.length) return;
+      const watched = new Set((state.data?.watchlist || []).map(w => w.stock_code));
+      const wan = amount => amount == null ? "未披露" : (amount / 10000).toFixed(2);
+      out.insertAdjacentHTML("beforeend", `
+        <table class="num"><thead><tr><th>人气排名</th><th>股票</th><th>营业部</th>
+        <th>榜上买入（万）</th><th>榜上卖出（万）</th><th>榜上净买（万）</th><th>上榜原因</th><th>操作</th>
+        </tr></thead><tbody>${res.items.map((it, index) => `<tr>
+          <td>${esc(it.rank)}</td><td>${esc(it.stock_code)} · ${esc(it.short_name)}</td><td>${esc(it.seat)}</td>
+          <td>${wan(it.buy)}</td><td>${wan(it.sell)}</td><td>${wan(it.net_buy)}</td><td>${esc(it.reasons.join("、"))}</td>
+          <td><button class="q-pill" data-row="${index}">${watched.has(it.stock_code) ? "看图盯盘" : "+ 自选"}</button></td>
+        </tr>`).join("")}</tbody></table>`);
+      out.onclick = async event => {
+        const button = event.target.closest("button[data-row]");
+        if (!button) return;
+        const item = res.items[Number(button.dataset.row)];
+        if (watched.has(item.stock_code)) return viewStockFromScreener(item.stock_code);
+        button.disabled = true;
+        await addWatchlist(item.stock_code, item.short_name);
+        if (state.screenerTab === "hot_seats") renderHotSeatsPanel(wrap);
+      };
     }
 
     async function addAndWatchScreenerStock(code, name) {
