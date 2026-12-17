@@ -359,9 +359,10 @@ def _build_factor_dashboard(
         has_pos = f"若已持仓建议背靠 {sl or '--'} 持有防守，突破/上攻至 {tp or '--'} 附近留意止盈兑现。"
 
     name = stock_quote.short_name if stock_quote else f.get("code", "")
+    bias_txt = f"{bias:+.2f}%" if bias is not None else "--"
     summary_line = one_sentence.strip() or (
         f"{name} 综合趋势评分 {score}/100（{f.get('ma_alignment', '震荡')}），"
-        f"MA5乖离 {f"{bias:+.2f}%" if bias is not None else '--'}，关键防守 {sl or '--'}。"
+        f"MA5乖离 {bias_txt}，关键防守 {sl or '--'}。"
     )
 
     return AIDecisionDashboard(
